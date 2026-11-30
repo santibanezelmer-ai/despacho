@@ -39,3 +39,4 @@
 - Password-reset requests go through the request-password-reset function, which records network origin (password_reset_context + audit_log) before triggering the standard recovery email; auth-email-hook reads that context — keeps security trace without minting links server-side.
 - No app-shell SW: public/sw.js is a kill-switch; only /voluntario-sw.js (push) registers — cached HTML went stale.
 - Report access: isolated function-local helpers; docs/monthly-report-access.md.
+- Academy: see src/components/academy/AGENTS.md.

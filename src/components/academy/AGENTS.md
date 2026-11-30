@@ -1,0 +1,1 @@
+- Academy is an overlay over the still-mounted real console; practice actions go only to the pure in-memory engine (src/lib/academy/engine.ts, no imports, SIM- folios); real data is read-only — never import mutating hooks/services here.

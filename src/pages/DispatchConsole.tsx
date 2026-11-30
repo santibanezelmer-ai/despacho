@@ -15,6 +15,9 @@ import { useScreenTheme } from '@/hooks/useScreenTheme';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { BookOpen } from 'lucide-react';
 import RadioGlossary from '@/components/dispatch/RadioGlossary';
+import AcademyOverlay from '@/components/academy/AcademyOverlay';
+import { Gamepad2 } from 'lucide-react';
+import { useState } from 'react';
 
 export default function DispatchConsole() {
   const { openDispatch } = useDispatchForm();
@@ -23,6 +26,7 @@ export default function DispatchConsole() {
   const { data: avgResp } = useAvgResponseTime();
   const playSystemSound = usePlaySystemSound();
   const { theme, toggleTheme } = useScreenTheme('operix.despacho.theme');
+  const [academyOpen, setAcademyOpen] = useState(false);
 
   const { availableVehicles, totalVehicles } = useMemo(() => ({
     availableVehicles: (vehicles ?? []).filter(v => v.status === 'disponible').length,
@@ -60,6 +64,10 @@ export default function DispatchConsole() {
             {theme === 'dark' ? <Sun className="h-3.5 w-3.5 text-warning" /> : <Moon className="h-3.5 w-3.5 text-info" />}
             <span className="hidden md:inline">{theme === 'dark' ? 'Fondo blanco' : 'Fondo negro'}</span>
           </button>
+          <Button variant="outline" size="sm" className="text-xs border-warning text-warning" title="Operix Academy: practicar en modo simulación sin afectar datos reales" onClick={() => setAcademyOpen(true)}>
+            <Gamepad2 className="mr-1.5 h-3.5 w-3.5" />
+            Academy
+          </Button>
           <Dialog>
             <DialogTrigger asChild>
               <Button variant="outline" size="sm" className="text-xs">
@@ -113,6 +121,7 @@ export default function DispatchConsole() {
         <EmergencyKeyGrid onSelectKey={handleSelectKey} />
       </div>
 
+      {academyOpen && <AcademyOverlay onClose={() => setAcademyOpen(false)} />}
     </div>
   );
 }
