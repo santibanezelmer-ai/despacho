@@ -5,6 +5,7 @@ import { readFileSync } from 'fs';
 const create = (s = S0, ids = ['a']) => academyReducer(s, { type: 'create', keyCode: '10-0', keyName: 'Fuego', color: '#f00', address: 'X', lat: null, lng: null, vehicles: ids.map(id => ({ id, code: id.toUpperCase() })), now: 1 });
 
 describe('Academy engine', () => {
+  it('no permite despachar sin dirección', () => { expect(() => academyReducer(S0, { type: 'create', keyCode: '10-0', keyName: 'F', color: '#f00', address: '  ', lat: null, lng: null, vehicles: [{ id: 'a', code: 'A' }], now: 1 })).toThrow(); });
   it('no permite despachar sin móviles', () => { expect(() => create(S0, [])).toThrow(); });
   it('usa folio SIM- y estado inicial asignado', () => {
     const s = create(); expect(s.emergencies[0].folio).toBe('SIM-0001'); expect(s.emergencies[0].vehicles[0].status).toBe('asignado');

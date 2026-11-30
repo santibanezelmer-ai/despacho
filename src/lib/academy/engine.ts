@@ -9,13 +9,14 @@ export interface SimVehicleRef { vehicleId: string; code: string; status: SimVeh
 export interface SimEmergency {
   id: string; folio: string; keyCode: string; keyName: string; color: string;
   address: string; lat: number | null; lng: number | null;
+  reference?: string; callerName?: string; callerPhone?: string; observations?: string;
   createdAt: number; closedAt: number | null; vehicles: SimVehicleRef[]; log: { at: number; text: string }[];
 }
 export interface AcademyState { seq: number; emergencies: SimEmergency[]; }
 export const initialAcademyState: AcademyState = { seq: 0, emergencies: [] };
 
 export type AcademyAction =
-  | { type: 'create'; keyCode: string; keyName: string; color: string; address: string; lat: number | null; lng: number | null; vehicles: { id: string; code: string }[]; now: number }
+  | { type: 'create'; keyCode: string; keyName: string; color: string; address: string; lat: number | null; lng: number | null; vehicles: { id: string; code: string }[]; now: number; reference?: string; callerName?: string; callerPhone?: string; observations?: string }
   | { type: 'status'; emergencyId: string; vehicleId: string; status: SimVehicleStatus; now: number }
   | { type: 'finalize'; emergencyId: string; now: number }
   | { type: 'reset' };
@@ -30,6 +31,7 @@ export function academyReducer(s: AcademyState, a: AcademyAction): AcademyState 
   switch (a.type) {
     case 'reset': return initialAcademyState;
     case 'create': {
+      if (!a.address.trim()) throw new Error('Ingresa la dirección');
       if (a.vehicles.length === 0) throw new Error('Selecciona al menos un móvil');
       const busy = busyVehicleIds(s);
       if (a.vehicles.some(v => busy.has(v.id))) throw new Error('Un móvil ya está ocupado en otra emergencia de práctica');
@@ -38,7 +40,7 @@ export function academyReducer(s: AcademyState, a: AcademyAction): AcademyState 
       const seq = s.seq + 1;
       const em: SimEmergency = {
         id: `sim-${seq}`, folio: `SIM-${String(seq).padStart(4, '0')}`, keyCode: a.keyCode, keyName: a.keyName, color: a.color,
-        address: a.address.trim() || 'Sin dirección', lat: a.lat, lng: a.lng, createdAt: a.now, closedAt: null,
+        address: a.address.trim(), reference: a.reference?.trim() || undefined, callerName: a.callerName?.trim() || undefined, callerPhone: a.callerPhone?.trim() || undefined, observations: a.observations?.trim() || undefined, lat: a.lat, lng: a.lng, createdAt: a.now, closedAt: null,
         vehicles: a.vehicles.map(v => ({ vehicleId: v.id, code: v.code, status: 'asignado', dispatched: false, times: { asignado: a.now } })),
         log: [{ at: a.now, text: `Despacho de práctica ${a.keyCode} con ${a.vehicles.map(v => v.code).join(', ')}` }],
       };

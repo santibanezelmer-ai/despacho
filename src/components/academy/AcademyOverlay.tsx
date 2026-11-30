@@ -12,7 +12,7 @@ import { useVehicles } from '@/hooks/useVehicles';
 import { useActiveEmergencies } from '@/hooks/useEmergencies';
 import type { EmergencyKeyRow } from '@/hooks/useEmergencyKeys';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import AcademyDispatchWindow, { type AcademyDispatchData } from './AcademyDispatchWindow';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { academyReducer, initialAcademyState, busyVehicleIds, canFinalize, SIM_STATUS_ORDER, type AcademyAction, type SimVehicleStatus } from '@/lib/academy/engine';
 
@@ -38,9 +38,7 @@ export default function AcademyOverlay({ onClose }: { onClose: () => void }) {
   }, initialAcademyState);
   const [tab, setTab] = useState<Tab>('despacho');
   const [key, setKey] = useState<EmergencyKeyRow | null>(null);
-  const [address, setAddress] = useState('');
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
   const { data: vehicles } = useVehicles();
   const { data: realActive } = useActiveEmergencies();
   const realCount = (realActive as any[] | undefined)?.length ?? 0;
@@ -52,21 +50,22 @@ export default function AcademyOverlay({ onClose }: { onClose: () => void }) {
     prevReal.current = realCount;
   }, [realCount]);
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const h = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; if (key) setKey(null); else onClose(); };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
-  }, [onClose]);
+  }, [onClose, key]);
 
   const busy = useMemo(() => busyVehicleIds(state), [state]);
   const open = state.emergencies.filter(e => !e.closedAt);
-  const vlist = ((vehicles as any[]) ?? []).filter(v => v.status !== 'fuera_de_servicio');
 
-  const submit = () => {
-    if (!key) return toast.error('Academy: selecciona una clave');
-    if (selected.length === 0) return toast.error('Academy: selecciona al menos un móvil');
-    rawDispatch({ type: 'create', keyCode: key.code, keyName: key.name, color: key.color, address, lat: coords?.lat ?? null, lng: coords?.lng ?? null,
-      vehicles: selected.map(id => ({ id, code: vlist.find(v => v.id === id)?.code ?? id })), now: Date.now() });
+  const allVehicles = ((vehicles as any[]) ?? []);
+  const submit = (d: AcademyDispatchData) => {
+    if (!key) return false;
+    rawDispatch({ type: 'create', keyCode: key.code, keyName: key.name, color: key.color, address: d.address, lat: d.lat, lng: d.lng,
+      reference: d.reference, callerName: d.callerName, callerPhone: d.callerPhone, observations: d.observations,
+      vehicles: d.vehicleIds.map(id => ({ id, code: allVehicles.find(v => v.id === id)?.code ?? id })), now: Date.now() });
     toast.success('Despacho de práctica creado (no afecta datos reales)');
-    setKey(null); setAddress(''); setCoords(null); setSelected([]); setTab('activas');
+    setKey(null); setCoords(null); setTab('activas');
+    return true;
   };
 
   const mapEmergencies = open.filter(e => e.lat != null).map(e => ({ id: e.id, latitude: e.lat!, longitude: e.lng!, code: e.keyCode, name: e.keyName, folio: e.folio,
@@ -102,32 +101,15 @@ export default function AcademyOverlay({ onClose }: { onClose: () => void }) {
           </Help>
         </div>
 
+        {key && <AcademyDispatchWindow emergencyKey={key} vehicles={allVehicles} busy={busy} initialCoords={coords} onCancel={() => setKey(null)} onConfirm={submit} />}
         <div className="flex-1 overflow-auto p-4">
           {tab === 'despacho' && (
             <div className="space-y-4">
               <div className="console-panel p-4">
-                <h2 className="mb-1 text-sm font-semibold flex items-center gap-2">1. Claves de Despacho <Help text="Elige la clave del llamado. En la consola real esto abre la ventana de despacho; aquí no suena ni avisa a voluntarios."><HelpCircle className="h-4 w-4 text-muted-foreground" /></Help></h2>
-                {key && <p className="mb-2 text-xs text-muted-foreground">Seleccionada: <b>{key.code} — {key.name}</b></p>}
+                <h2 className="mb-1 text-sm font-semibold flex items-center gap-2">Claves de Despacho <Help text="Presiona una clave para abrir la ventana de despacho, igual que en la consola real. Aquí no suenan tonos ni se avisa a voluntarios."><HelpCircle className="h-4 w-4 text-muted-foreground" /></Help></h2>
                 <EmergencyKeyGrid onSelectKey={setKey} />
               </div>
-              <div className="console-panel p-4 space-y-2">
-                <h2 className="text-sm font-semibold flex items-center gap-2">2. Dirección <Help text="Escribe la dirección del llamado. Puedes fijar el punto exacto haciendo clic en el Mapa Operativo."><HelpCircle className="h-4 w-4 text-muted-foreground" /></Help></h2>
-                <Input value={address} onChange={e => setAddress(e.target.value)} placeholder="Ej: Av. Principal 123" />
-                <p className="text-xs text-muted-foreground">{coords ? `Ubicación fijada: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}` : 'Sin ubicación en el mapa (opcional)'}</p>
-              </div>
-              <div className="console-panel p-4">
-                <h2 className="mb-2 text-sm font-semibold flex items-center gap-2">3. Móviles <Help text="Selecciona los móviles a asignar. Quedarán en ASIG hasta que cambies su clave manualmente. Los ocupados en otra práctica no se pueden elegir (salvo en 6-9)."><HelpCircle className="h-4 w-4 text-muted-foreground" /></Help></h2>
-                <div className="flex flex-wrap gap-2">
-                  {vlist.map(v => {
-                    const on = selected.includes(v.id); const dis = busy.has(v.id);
-                    return <Button key={v.id} size="sm" disabled={dis} variant={on ? 'default' : 'outline'} onClick={() => setSelected(s => on ? s.filter(x => x !== v.id) : [...s, v.id])}>{v.code}{dis ? ' (ocupado)' : ''}</Button>;
-                  })}
-                  {vlist.length === 0 && <p className="text-xs text-muted-foreground">Sin móviles en la organización.</p>}
-                </div>
-              </div>
-              <Help text="Crea la emergencia de práctica con folio SIM-. No genera folio real, no mueve móviles reales, no envía notificaciones ni cuenta en estadísticas.">
-                <Button className="w-full" size="lg" onClick={submit}>Despachar (práctica)</Button>
-              </Help>
+              {coords && <p className="text-xs text-muted-foreground">Punto del mapa listo para el próximo despacho: {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}</p>}
             </div>
           )}
 
