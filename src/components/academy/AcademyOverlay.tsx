@@ -49,7 +49,7 @@ export default function AcademyOverlay({ onClose }: { onClose: () => void }) {
     prevReal.current = realCount;
   }, [realCount]);
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; if (key) setKey(null); else onClose(); };
+    const h = (e: KeyboardEvent) => { if (e.key !== 'Escape' || e.defaultPrevented) return; if (key) setKey(null); else onClose(); };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
   }, [onClose, key]);
 

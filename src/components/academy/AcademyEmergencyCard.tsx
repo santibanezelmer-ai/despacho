@@ -51,6 +51,18 @@ export default function AcademyEmergencyCard({ e, dispatch, vehicleItems }: {
   const [extra, setExtra] = useState<string[]>([]);
   const [note, setNote] = useState('');
   const [finalizing, setFinalizing] = useState(false);
+  useEffect(() => {
+    if (!finalizing) return;
+    const dismiss = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      setFinalizing(false);
+    };
+    // Capture before background tooltips and the overlay, even if focus is still on Finalizar.
+    window.addEventListener('keydown', dismiss, true);
+    return () => window.removeEventListener('keydown', dismiss, true);
+  }, [finalizing]);
   const [returns, setReturns] = useState<SimReturn[]>([]);
   const dispatched = e.vehicles.filter(v => v.dispatched);
   const ready = canFinalize(e);
@@ -95,7 +107,7 @@ export default function AcademyEmergencyCard({ e, dispatch, vehicleItems }: {
                 </Button>
               </PopoverTrigger>
             </Help>
-            <PopoverContent className="z-[80] w-56 p-1">
+            <PopoverContent className="z-[80] w-56 p-1" onEscapeKeyDown={ev => ev.stopPropagation()}>
               {[...SIM_STATUS_ORDER, '6-10' as const].map(st => (
                 <button key={st} type="button" title={STATUS_HELP[st]}
                   className={`block w-full rounded px-2 py-1.5 text-left text-xs hover:bg-muted ${v.status === st ? 'bg-muted font-bold' : ''}`}
