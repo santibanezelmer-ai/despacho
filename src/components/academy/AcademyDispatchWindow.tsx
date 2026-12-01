@@ -2,7 +2,8 @@
  * Ventana de despacho de Academy: misma disposición que DispatchForm real (dos columnas),
  * pero sin escrituras, tonos ni push. Solo componentes de lectura/render + callback local.
  */
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
+import LocationSearch from '@/components/dispatch/LocationSearch';
 import { X, MapPin, User, Phone, MessageSquare, Truck, Gamepad2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -18,10 +19,9 @@ export interface AcademyDispatchData {
   lat: number | null; lng: number | null; vehicleIds: string[];
 }
 
-export default function AcademyDispatchWindow({ emergencyKey, vehicles, busy, initialCoords, onCancel, onConfirm }: {
+export default function AcademyDispatchWindow({ emergencyKey, items, initialCoords, onCancel, onConfirm }: {
   emergencyKey: EmergencyKeyRow;
-  vehicles: { id: string; code: string; type?: string | null; status?: string | null }[];
-  busy: Set<string>;
+  items: VehicleAvailability[];
   initialCoords: { lat: number; lng: number } | null;
   onCancel: () => void;
   onConfirm: (d: AcademyDispatchData) => boolean;
@@ -36,14 +36,7 @@ export default function AcademyDispatchWindow({ emergencyKey, vehicles, busy, in
   const [flash, setFlash] = useState(false);
   const [addrError, setAddrError] = useState(false);
 
-  const items: VehicleAvailability[] = useMemo(() => vehicles.map(v => {
-    const out = v.status === 'fuera_de_servicio';
-    const b = busy.has(v.id);
-    return { id: v.id, code: v.code, type: v.type ?? '', assignable: !out && !b,
-      kind: out ? 'no_operativo' : b ? 'bloqueado' : 'cuartel',
-      label: out ? 'Fuera de servicio' : b ? 'En otra práctica' : 'En cuartel', assignment: null };
-  }), [vehicles, busy]);
-
+  const [focusTick, setFocusTick] = useState(0);
   const toggle = (id: string) => setSelected(s => s.includes(id) ? s.filter(x => x !== id) : [...s, id]);
   const pick = (lat: number, lng: number) => setCoords({ lat, lng });
 
@@ -73,8 +66,10 @@ export default function AcademyDispatchWindow({ emergencyKey, vehicles, busy, in
               <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground"><MapPin className="h-3.5 w-3.5" /> Ubicación del incidente</h3>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-muted-foreground">Dirección *</label>
-                <Input value={address} onChange={e => { setAddress(e.target.value); setAddrError(false); }} placeholder="Ej: Av. Libertador B. O'Higgins 1234" className={`bg-muted/50 ${addrError ? 'border-emergency' : ''}`} spellCheck lang="es-CL" autoCorrect="off" />
+                <Input value={address} onChange={e => { setAddress(e.target.value); setAddrError(false); }} onFocus={() => setFocusTick(t => t + 1)} placeholder="Ej: Av. Libertador B. O'Higgins 1234" className={`bg-muted/50 ${addrError ? 'border-emergency' : ''}`} spellCheck lang="es-CL" autoCorrect="off" />
                 {addrError && <p className="mt-1 text-xs text-emergency">Ingresa la dirección para despachar.</p>}
+                <p className="mt-1 text-[10px] text-muted-foreground">Igual que en la consola real: la ubicación se reconoce al escribir (calle y comuna, ruta y km, puente o hito local). Elegir una sugerencia fija el punto.</p>
+                <LocationSearch query={address} searchSignal={focusTick} onSelect={c => setCoords({ lat: c.latitude, lng: c.longitude })} />
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-muted-foreground">Referencia</label>

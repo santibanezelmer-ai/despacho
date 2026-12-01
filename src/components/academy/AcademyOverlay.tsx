@@ -14,17 +14,16 @@ import type { EmergencyKeyRow } from '@/hooks/useEmergencyKeys';
 import { Button } from '@/components/ui/button';
 import AcademyDispatchWindow, { type AcademyDispatchData } from './AcademyDispatchWindow';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { academyReducer, initialAcademyState, busyVehicleIds, canFinalize, SIM_STATUS_ORDER, type AcademyAction, type SimVehicleStatus } from '@/lib/academy/engine';
-
-const STATUS_HELP: Record<SimVehicleStatus, string> = {
-  asignado: 'ASIG: móvil asignado, aún en cuartel. Si no sale, se libera sin exigir conductor ni oficial.',
-  '6-0': '6-0: el móvil sale al llamado. Desde aquí cuenta como despachado y deberá retornar con 6-10.',
-  '6-3': '6-3: llegada al lugar. Se usa para calcular el tiempo de respuesta.',
-  '6-7': '6-7: emergencia controlada.',
-  '6-9': '6-9: se retira del lugar. Puede reasignarse a otro llamado antes de llegar a cuartel.',
-  '6-8': '6-8: disponible en el lugar, a la espera de órdenes.',
-  '6-10': '6-10: en cuartel. En la consola real aquí se registra el odómetro de retorno.',
-};
+import { academyReducer, initialAcademyState, busyVehicleIds, type AcademyAction } from '@/lib/academy/engine';
+import AcademyEmergencyCard from './AcademyEmergencyCard';
+import SystemClock from '@/components/dispatch/SystemClock';
+import type { VehicleAvailability } from '@/lib/vehicleAvailability';
+import { useHydrants } from '@/hooks/useHydrantsData';
+import { useStations } from '@/hooks/useStations';
+import { useOperationalSectors } from '@/hooks/useOperationalSectors';
+import { useOrganizationLandmarks } from '@/hooks/useOrganizationLandmarks';
+import { isHydrantStatus, parseHydrantOutlets } from '@/lib/hydrants';
+import type { MapHydrant } from '@/components/map/LeafletMapCanvas';
 
 function Help({ text, children }: { text: string; children: React.ReactNode }) {
   return <Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent className="max-w-xs text-xs">{text}</TooltipContent></Tooltip>;
@@ -58,6 +57,23 @@ export default function AcademyOverlay({ onClose }: { onClose: () => void }) {
   const open = state.emergencies.filter(e => !e.closedAt);
 
   const allVehicles = ((vehicles as any[]) ?? []);
+  const vehicleItems: VehicleAvailability[] = useMemo(() => allVehicles.map(v => {
+    const out = v.status === 'fuera_de_servicio';
+    const b = busy.has(v.id);
+    return { id: v.id, code: v.code, type: v.type ?? '', assignable: !out && !b,
+      kind: out ? 'no_operativo' : b ? 'bloqueado' : 'cuartel',
+      label: out ? 'Fuera de servicio' : b ? 'En otra práctica' : 'En cuartel', assignment: null } as VehicleAvailability;
+  }), [allVehicles, busy]);
+  const availableCount = vehicleItems.filter(v => v.assignable).length;
+  // Capas del mapa: solo lectura de datos reales (sin acciones de edición).
+  const { data: hydrants } = useHydrants();
+  const stations = useStations();
+  const { data: orgSectors } = useOperationalSectors();
+  const { data: landmarks = [] } = useOrganizationLandmarks();
+  const [layers, setLayers] = useState({ stations: true, hydrants: false, sectors: false, quadrants: false });
+  const mapHydrants = useMemo<MapHydrant[]>(() => ((hydrants as any[]) ?? []).map(h => ({ id: h.id, latitude: h.latitude, longitude: h.longitude, name: h.name ?? 'Grifo', type: h.type, description: h.description,
+    isOwn: false, number: h.hydrant_number, status: isHydrantStatus(h.status) ? h.status : 'sin_informacion', outlets: parseHydrantOutlets(h.outlets),
+    flowLpm: h.flow_lpm, pressureBar: h.pressure_bar, location: h.name, lastInspection: h.last_inspection, observations: h.observations, pipeDiameterMm: null, year: null })), [hydrants]);
   const submit = (d: AcademyDispatchData) => {
     if (!key) return false;
     rawDispatch({ type: 'create', keyCode: key.code, keyName: key.name, color: key.color, address: d.address, lat: d.lat, lng: d.lng,
@@ -101,10 +117,16 @@ export default function AcademyOverlay({ onClose }: { onClose: () => void }) {
           </Help>
         </div>
 
-        {key && <AcademyDispatchWindow emergencyKey={key} vehicles={allVehicles} busy={busy} initialCoords={coords} onCancel={() => setKey(null)} onConfirm={submit} />}
+        {key && <AcademyDispatchWindow emergencyKey={key} items={vehicleItems} initialCoords={coords} onCancel={() => setKey(null)} onConfirm={submit} />}
         <div className="flex-1 overflow-auto p-4">
           {tab === 'despacho' && (
             <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <div className="console-panel p-3"><p className="text-[11px] uppercase text-muted-foreground">Hora</p><SystemClock /></div>
+                <Help text="Móviles reales que en la práctica no están ocupados ni fuera de servicio."><div className="console-panel p-3"><p className="text-[11px] uppercase text-muted-foreground">Móviles Disponibles</p><p className="text-xl font-bold">{availableCount}</p></div></Help>
+                <div className="console-panel p-3"><p className="text-[11px] uppercase text-muted-foreground">Emergencias de práctica</p><p className="text-xl font-bold">{open.length}</p></div>
+                <div className="console-panel p-3"><p className="text-[11px] uppercase text-muted-foreground">Finalizadas</p><p className="text-xl font-bold">{state.emergencies.length - open.length}</p></div>
+              </div>
               <div className="console-panel p-4">
                 <h2 className="mb-1 text-sm font-semibold flex items-center gap-2">Claves de Despacho <Help text="Presiona una clave para abrir la ventana de despacho, igual que en la consola real. Aquí no suenan tonos ni se avisa a voluntarios."><HelpCircle className="h-4 w-4 text-muted-foreground" /></Help></h2>
                 <EmergencyKeyGrid onSelectKey={setKey} />
@@ -116,37 +138,22 @@ export default function AcademyOverlay({ onClose }: { onClose: () => void }) {
           {tab === 'activas' && (
             <div className="space-y-3">
               {open.length === 0 && <p className="text-sm text-muted-foreground">No hay emergencias de práctica activas. Crea una en Consola de Despacho.</p>}
-              {open.map(e => (
-                <div key={e.id} className="console-panel p-4 space-y-3" style={{ borderLeft: `4px solid ${e.color}` }}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div><span className="font-mono text-xs text-warning">{e.folio}</span> <b>{e.keyCode} — {e.keyName}</b><p className="text-xs text-muted-foreground">{e.address}</p></div>
-                    <Help text="Cierra la emergencia. Igual que en la real: todo móvil que salió (6-0 o más) debe marcar 6-10; los que quedaron en ASIG se liberan sin exigir conductor ni oficial.">
-                      <Button size="sm" variant={canFinalize(e) ? 'default' : 'outline'} onClick={() => rawDispatch({ type: 'finalize', emergencyId: e.id, now: Date.now() })}>Finalizar</Button>
-                    </Help>
-                  </div>
-                  {e.vehicles.map(v => (
-                    <div key={v.vehicleId} className="flex flex-wrap items-center gap-1.5">
-                      <span className="w-16 font-semibold">{v.code}</span>
-                      {[...SIM_STATUS_ORDER, '6-10' as const].map(st => (
-                        <Help key={st} text={STATUS_HELP[st]}>
-                          <Button size="sm" className="h-7 px-2 text-xs" variant={v.status === st ? 'default' : 'outline'} disabled={v.status === '6-10'}
-                            onClick={() => rawDispatch({ type: 'status', emergencyId: e.id, vehicleId: v.vehicleId, status: st, now: Date.now() })}>{st === 'asignado' ? 'ASIG' : st}</Button>
-                        </Help>
-                      ))}
-                    </div>
-                  ))}
-                  <details className="text-xs text-muted-foreground"><summary>Bitácora de práctica</summary>
-                    {e.log.map((l, i) => <div key={i}>{new Date(l.at).toLocaleTimeString()} · {l.text}</div>)}
-                  </details>
-                </div>
-              ))}
+              {open.map(e => <AcademyEmergencyCard key={e.id} e={e} dispatch={rawDispatch} vehicleItems={vehicleItems} />)}
               {state.emergencies.some(e => e.closedAt) && <p className="text-xs text-muted-foreground">Finalizadas en esta sesión: {state.emergencies.filter(e => e.closedAt).map(e => e.folio).join(', ')}</p>}
             </div>
           )}
 
           {tab === 'mapa' && (
-            <div className="h-[calc(100vh-180px)] min-h-[400px] overflow-hidden rounded-md border border-border">
-              <LeafletMapCanvas emergencies={mapEmergencies} hydrants={[]} showEmergencies showHydrants={false} clickMode
+            <div className="relative h-[calc(100vh-180px)] min-h-[400px] overflow-hidden rounded-md border border-border">
+              <div className="absolute left-3 top-3 z-[1000] flex flex-wrap gap-1.5" role="group" aria-label="Capas">
+                {([['stations', 'Cuarteles'], ['hydrants', 'Grifos'], ['sectors', 'Sectores'], ['quadrants', 'Cuadrantes']] as const).map(([k, l]) => (
+                  <Help key={k} text={`Muestra u oculta ${l.toLowerCase()} reales de la organización (solo lectura).`}>
+                    <Button size="sm" variant={layers[k] ? 'default' : 'secondary'} aria-pressed={layers[k]} className="h-7 text-xs shadow" onClick={() => setLayers(x => ({ ...x, [k]: !x[k] }))}>{l}</Button>
+                  </Help>
+                ))}
+              </div>
+              <LeafletMapCanvas emergencies={mapEmergencies} hydrants={mapHydrants} stations={stations} showStations={layers.stations} showVehicles={false}
+                showEmergencies showHydrants={layers.hydrants} showQuadrants={layers.quadrants} orgSectors={layers.sectors ? orgSectors : undefined} landmarks={landmarks} clickMode
                 onCompatibilityModeChange={() => {}} onMapClick={(ll) => { setCoords(ll); toast.info('Ubicación fijada para el próximo despacho de práctica'); }} />
             </div>
           )}
