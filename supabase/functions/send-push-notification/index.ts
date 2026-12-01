@@ -149,13 +149,13 @@ Deno.serve(async (req: Request) => {
     // Verify caller is a member of the target organization
     const { data: membership } = await anonClient
       .from('organization_members')
-      .select('organization_id')
+      .select('organization_id, role')
       .eq('user_id', userData.user.id)
       .eq('organization_id', organization_id)
       .eq('status', 'active')
       .maybeSingle();
 
-    if (!membership) {
+    if (!membership || !['admin', 'operador', 'oficial'].includes((membership as any).role)) {
       console.error(`[Push] User ${userData.user.id} is not a member of org ${organization_id}`);
       return new Response(JSON.stringify({ error: 'Not a member of this organization' }), {
         status: 403,
@@ -228,7 +228,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const projectId = serviceAccount.project_id;
-    console.log(`[Push] Service account project_id=${projectId} | client_email=${serviceAccount.client_email}`);
+    console.log(`[Push] Service account project_id=${projectId}`);
 
     if (projectId !== EXPECTED_PROJECT_ID) {
       console.error(
@@ -350,7 +350,7 @@ Deno.serve(async (req: Request) => {
       }
 
       console.log(
-        `[Push] → Sending to ${platform} | tokenId=${tokenId} | token=${token.slice(0, 25)}… | user=${user_id}`,
+        `[Push] → Sending to ${platform} | tokenId=${tokenId}`,
       );
 
       try {

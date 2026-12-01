@@ -141,7 +141,7 @@ export function useVehicleDeviceActions() {
         .is('revoked_at', null);
       if (revErr) throw revErr;
       const prefix = vehicleCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-      const code = `${prefix}-${randomCode(6)}`;
+      const code = `${prefix}-${randomCode(6)}-${randomCode(6)}`;
       const { data, error } = await (supabase as any)
         .from('vehicle_device_codes')
         .insert({

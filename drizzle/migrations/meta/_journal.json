@@ -218,6 +218,13 @@
       "when": 1795478940332,
       "tag": "0030_vehicle_status_asignado",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796155319169,
+      "tag": "0031_security_hardening_dec",
+      "breakpoints": true
     }
   ]
 }

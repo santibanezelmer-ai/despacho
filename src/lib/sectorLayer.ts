@@ -1,4 +1,6 @@
 import L from 'leaflet';
+
+const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 import { sectorLabel, type OperationalSector } from './operationalSectors';
 
 export type OperationalSectorLayerInput = OperationalSector;
@@ -16,7 +18,7 @@ export function renderSectorLayer(sectors: OperationalSector[]): L.LayerGroup {
       fillOpacity: isQ ? 0.05 : 0.1,
       interactive: false,
     })
-      .bindTooltip(sectorLabel(s), { permanent: true, direction: 'center', className: 'sector-label' })
+      .bindTooltip(esc(sectorLabel(s)), { permanent: true, direction: 'center', className: 'sector-label' })
       .addTo(group);
   });
   return group;

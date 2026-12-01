@@ -160,7 +160,9 @@ Deno.serve(async (req) => {
       request.latitude == null || request.longitude == null
         ? true
         : distanceMeters(request.latitude, request.longitude, latitude, longitude) > 150;
-    if (!resolvedAddress || movedFar) {
+    // Una sola geocodificación pagada por solicitud: evita gasto repetido con el enlace.
+    void movedFar;
+    if (!resolvedAddress) {
       resolvedAddress = (await reverseGeocode(latitude, longitude)) ?? resolvedAddress;
     }
 
@@ -213,7 +215,7 @@ Deno.serve(async (req) => {
         .eq('id', request.emergency_id);
     }
 
-    return json({ ok: true, address: resolvedAddress, accuracy });
+    return json({ ok: true, accuracy });
   } catch (e) {
     console.error('location-share error', e);
     return json({ error: (e as Error).message ?? 'Error inesperado' }, 500);

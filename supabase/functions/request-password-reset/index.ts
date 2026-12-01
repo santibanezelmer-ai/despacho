@@ -45,17 +45,6 @@ Deno.serve(async (req) => {
 
   await admin.from('password_reset_context').insert({ email, location, network: g?.isp ?? null, device: dev, ip_masked: maskIp(ip), requested_at_label: when });
 
-  const { data: prof } = await admin.from('profiles').select('user_id').eq('email', email).maybeSingle();
-  if (prof) {
-    const { data: mems } = await admin.from('organization_members').select('organization_id').eq('user_id', prof.user_id).eq('status', 'active');
-    for (const m of mems ?? []) {
-      await admin.from('audit_log').insert({
-        organization_id: m.organization_id, user_id: prof.user_id, action: 'PASSWORD_RESET_REQUEST', table_name: 'auth', record_id: prof.user_id,
-        new_data: { ip, city: g?.city ?? null, region: g?.region ?? null, country: g?.country ?? null, isp: g?.isp ?? null, device: dev, user_agent: ua.slice(0, 300) },
-      });
-    }
-  }
-
   const { error } = await anon.auth.resetPasswordForEmail(email, { redirectTo: p.data.redirect_to });
   if (error) console.error('reset', error.message);
   return ok;

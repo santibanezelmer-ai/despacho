@@ -68,6 +68,18 @@ Deno.serve(async (req) => {
       return json({ error: 'Solo un administrador puede invitar' }, 403);
     }
 
+    const { data: org } = await admin.from('organizations').select('status').eq('id', organization_id).maybeSingle();
+    if (!org || org.status !== 'active') return json({ error: 'La organización no está activa' }, 403);
+
+    // Límite diario de envíos por organización para evitar uso abusivo del correo.
+    const sinceIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    const { count: sentToday } = await admin
+      .from('organization_invitations')
+      .select('id', { count: 'exact', head: true })
+      .eq('organization_id', organization_id)
+      .gte('last_sent_at', sinceIso);
+    if ((sentToday ?? 0) >= 150) return json({ error: 'Se alcanzó el límite diario de invitaciones. Intente mañana.' }, 429);
+
     // Check if already a member
     const { data: existingUser } = await admin
       .from('profiles')

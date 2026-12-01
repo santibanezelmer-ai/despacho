@@ -118,7 +118,8 @@ const landmarkIcon = L.divIcon({
 });
 
 const emergencyIconCache = new Map<string, L.DivIcon>();
-const getEmergencyIcon = (color: string) => {
+const getEmergencyIcon = (rawColor: string) => {
+  const color = /^#[0-9a-fA-F]{3,8}$/.test(rawColor ?? '') ? rawColor : '#dc2626';
   if (emergencyIconCache.has(color)) return emergencyIconCache.get(color)!;
 
   const icon = L.divIcon({

@@ -58,6 +58,19 @@ Deno.serve(async (req) => {
   if (!parsed.success) return json({ error: parsed.error.flatten().fieldErrors }, 400);
   const body = parsed.data;
 
+  // Búsquedas pagadas de Places solo para personal de despacho activo.
+  if (body.action !== 'reverse') {
+    const svc = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+    const { data: mems } = await svc.from('organization_members').select('organization_id')
+      .eq('user_id', claims.claims.sub).eq('status', 'active').in('role', ['admin', 'operador', 'oficial']);
+    const orgIds = (mems ?? []).map((m: any) => m.organization_id);
+    const { data: staff } = orgIds.length
+      ? await svc.from('organizations').select('id').in('id', orgIds).eq('status', 'active').limit(1)
+      : { data: [] as any[] };
+    const { data: sa } = await svc.from('superadmins').select('user_id').eq('user_id', claims.claims.sub).maybeSingle();
+    if (!staff?.length && !sa) return json({ error: 'Sin permiso para búsquedas' }, 403);
+  }
+
   const headers = {
     Authorization: `Bearer ${LOVABLE_API_KEY}`,
     'X-Connection-Api-Key': GOOGLE_MAPS_API_KEY,

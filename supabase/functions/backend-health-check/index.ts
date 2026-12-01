@@ -30,7 +30,7 @@ Deno.serve(async (req) => {
     if (error) throw error
 
     console.log('[HealthCheck] OK', { checkId, checkedAt })
-    return json({ status: 'ok', checkId, checkedAt })
+    return json({ status: 'ok' })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.error('[HealthCheck] FAILED', { checkId, checkedAt, error: message })
@@ -92,6 +92,6 @@ Deno.serve(async (req) => {
       console.log('[HealthCheck] Alert skipped (cooldown)', { checkId })
     }
 
-    return json({ status: 'error', error: message, checkId, checkedAt }, 503)
+    return json({ status: 'error' }, 503)
   }
 })
