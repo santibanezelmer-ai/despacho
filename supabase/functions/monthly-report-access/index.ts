@@ -6,6 +6,8 @@ import { createMonthlyReportPdf } from './_shared/report-pdf.ts';
 import { hashReportToken } from './_shared/report-access.ts';
 import { reportLogo } from './_shared/report-logo.ts';
 import { deliverMonthlyReport } from './_shared/report-delivery.ts';
+import { authenticateCronRequest } from '../_shared/cron-auth.ts';
+import { monthlyDue, previousMonth } from './_shared/monthly-report.ts';
 
 const publicSchema = z.object({ action: z.enum(['view', 'download']), token: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
 const adminSchema = z.discriminatedUnion('action', [
@@ -23,7 +25,9 @@ Deno.serve(async request => {
   try {
     const text = await request.text();
     if (text.length > 2048) return json({ state: 'invalid' }, 413);
-    const input = z.union([publicSchema, adminSchema]).safeParse(JSON.parse(text));
+    const raw = JSON.parse(text);
+    if (raw?.action === 'scheduled') return await runScheduled(request);
+    const input = z.union([publicSchema, adminSchema]).safeParse(raw);
     // Never reflect validation details, input or tokens in errors or logs.
     if (!input.success) return json({ state: 'invalid' }, 400);
     const url = Deno.env.get('SUPABASE_URL'), key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -57,3 +61,31 @@ Deno.serve(async request => {
     return json({ state: 'unavailable' }, 503);
   }
 });
+// Automatic monthly delivery: cron-authenticated, fires only on day 1 at 08:00 America/Santiago.
+// Each organization's own active admin (no company restriction) is the recorded issuing actor.
+async function runScheduled(request: Request) {
+  const authFailure = authenticateCronRequest(request);
+  if (authFailure) return authFailure;
+  if (!monthlyDue(new Date())) return json({ state: 'not_due' }, 200);
+  const url = Deno.env.get('SUPABASE_URL'), key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!url || !key) return json({ state: 'unavailable' }, 503);
+  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const period = previousMonth().period;
+  const { data: orgs, error } = await db.from('organizations').select('id').eq('status', 'active');
+  if (error) return json({ state: 'unavailable' }, 503);
+  const summary: Record<string, unknown> = {};
+  for (const org of orgs ?? []) {
+    const { data: admins } = await db.from('organization_members').select('user_id').eq('organization_id', org.id).eq('status', 'active').eq('role', 'admin').is('company_id', null).limit(1);
+    const actor = admins?.[0]?.user_id;
+    if (!actor) { summary[org.id] = 'no_admin'; continue; }
+    try {
+      const result = await handleReportAccess(request, { action: 'deliver', organization_id: org.id, period }, {
+        db, userId: async () => actor, abuseAllowed: async () => false,
+        pdf: async report => createMonthlyReportPdf(report, reportLogo).output('arraybuffer'),
+        deliver: (report, recipient, access) => deliverMonthlyReport(db, report, recipient, k => Deno.env.get(k), access),
+      });
+      summary[org.id] = (result.body as any)?.results ?? result.status;
+    } catch { summary[org.id] = 'failed'; }
+  }
+  return json({ state: 'done', period, organizations: Object.keys(summary).length, summary }, 200);
+}
