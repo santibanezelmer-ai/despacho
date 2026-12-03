@@ -1,10 +1,10 @@
-import { EMAIL_SEND_ENABLED, sendResend } from './resend-service.ts';
+import { REPORTS_SEND_ENABLED, sendResend } from './resend-service.ts';
 import { reportHtml } from './report-template.ts';
 import type { MonthlyReport } from './report-data.ts';
 
 // Prepared transport only: links must be created by authorized monthly-report-access issuance.
 export async function deliverMonthlyReport(db: any, report: MonthlyReport, userId: string, env: (key: string) => string | undefined, access: { id: string; links: { view: string; pdf: string } }) {
-  if (!EMAIL_SEND_ENABLED) throw new Error('Envíos desactivados');
+  if (!REPORTS_SEND_ENABLED) throw new Error('Envíos desactivados');
   const { data: grant, error: accessError } = await db.from('monthly_report_access_tokens').select('id,expires_at,revoked_at,report_id').eq('id', access.id).eq('organization_id', report.organizationId).eq('recipient_user_id', userId).single();
   if (accessError || !grant || grant.revoked_at || Date.now() >= Date.parse(grant.expires_at)) throw new Error('Acceso no disponible');
   const { data: snapshot, error: snapshotError } = await db.from('monthly_report_snapshots').select('report,period').eq('id', grant.report_id).eq('organization_id', report.organizationId).single();

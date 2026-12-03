@@ -1,8 +1,8 @@
 import { hashReportToken, randomReportToken, reportAccessLinks } from './report-access.ts';
 import { loadReport } from './report-data.ts';
 
-export type AccessInput = { action: 'view' | 'download'; token: string } | { action: 'list' | 'issue' | 'revoke'; organization_id: string; period?: string; recipient_user_id?: string; access_id?: string };
-export type AccessDependencies = { db: any; userId: (request: Request) => Promise<string | null>; abuseAllowed: (request: Request) => Promise<boolean>; pdf: (report: any) => Promise<ArrayBuffer> };
+export type AccessInput = { action: 'view' | 'download'; token: string } | { action: 'list' | 'issue' | 'revoke' | 'deliver'; organization_id: string; period?: string; recipient_user_id?: string; access_id?: string };
+export type AccessDependencies = { db: any; userId: (request: Request) => Promise<string | null>; abuseAllowed: (request: Request) => Promise<boolean>; pdf: (report: any) => Promise<ArrayBuffer>; deliver?: (report: any, recipient: string, access: { id: string; links: { view: string; pdf: string } }) => Promise<{ status: string }> };
 export async function handleReportAccess(request: Request, input: AccessInput, deps: AccessDependencies): Promise<{ body: unknown; status: number; pdf?: ArrayBuffer; filename?: string }> {
   const { db } = deps;
   if ('token' in input) {
@@ -35,6 +35,26 @@ export async function handleReportAccess(request: Request, input: AccessInput, d
     const { data, error } = await db.rpc('monthly_report_revoke', { _org: org, _id: input.access_id, _actor: actor });
     if (error) throw new Error('storage_unavailable');
     return { body: { revoked: data }, status: data ? 200 : 409 };
+  }
+  if (input.action === 'deliver') {
+    if (!input.period || !deps.deliver) return { body: { state: 'invalid' }, status: 400 };
+    const { data: recipients, error: listError } = await db.from('organization_members').select('user_id,role,company_id').eq('organization_id', org).eq('status', 'active').in('role', ['admin', 'oficial']);
+    if (listError) throw new Error('storage_unavailable');
+    const ids = [...new Set((recipients ?? []).filter((m: any) => m.role === 'oficial' || m.company_id === null).map((m: any) => m.user_id as string))];
+    const results: Record<string, number> = {};
+    for (const id of ids) {
+      let status = 'failed';
+      try {
+        const issued = await handleReportAccess(request, { action: 'issue', organization_id: org, period: input.period, recipient_user_id: id }, deps);
+        const body = issued.body as any;
+        if (issued.status === 201) {
+          const { data: snap } = await db.from('monthly_report_snapshots').select('report').eq('organization_id', org).eq('period', input.period).single();
+          status = (await deps.deliver(snap.report, id, { id: body.id, links: body.links })).status;
+        }
+      } catch (e) { console.error('Report delivery failed', e instanceof Error ? e.message.slice(0, 120) : 'unknown'); }
+      results[status] = (results[status] ?? 0) + 1;
+    }
+    return { body: { period: input.period, recipients: ids.length, results }, status: 200 };
   }
   if (!input.period || !input.recipient_user_id) return { body: { state: 'invalid' }, status: 400 };
   const { data: eligible, error: recipientError } = await db.from('organization_members').select('role,company_id').eq('organization_id', org).eq('user_id', input.recipient_user_id).eq('status', 'active').in('role', ['admin', 'oficial']);

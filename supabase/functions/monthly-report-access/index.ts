@@ -5,11 +5,13 @@ import { handleReportAccess } from './_shared/access-handler.ts';
 import { createMonthlyReportPdf } from './_shared/report-pdf.ts';
 import { hashReportToken } from './_shared/report-access.ts';
 import { reportLogo } from './_shared/report-logo.ts';
+import { deliverMonthlyReport } from './_shared/report-delivery.ts';
 
 const publicSchema = z.object({ action: z.enum(['view', 'download']), token: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
 const adminSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('list'), organization_id: z.string().uuid() }).strict(),
   z.object({ action: z.literal('issue'), organization_id: z.string().uuid(), recipient_user_id: z.string().uuid(), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).strict(),
+  z.object({ action: z.literal('deliver'), organization_id: z.string().uuid(), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).strict(),
   z.object({ action: z.literal('revoke'), organization_id: z.string().uuid(), access_id: z.string().uuid() }).strict(),
 ]);
 const headers = { ...corsHeaders, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Cache-Control': 'no-store, private', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' };
@@ -47,6 +49,7 @@ Deno.serve(async request => {
         return data === true;
       },
       pdf: async report => createMonthlyReportPdf(report, reportLogo).output('arraybuffer'),
+      deliver: (report, recipient, access) => deliverMonthlyReport(db, report, recipient, k => Deno.env.get(k), access),
     });
     if (result.pdf) return new Response(result.pdf, { status: 200, headers: { ...headers, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${result.filename}"` } });
     return json(result.body, result.status);
