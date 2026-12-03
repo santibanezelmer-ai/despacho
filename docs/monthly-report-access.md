@@ -73,3 +73,6 @@ La emisión, consulta, descarga y revocación reales se verificaron en esta inst
 1. Actualizar la publicación del frontend desde el diálogo de publicación de Lovable; no hay herramienta de publicación disponible en esta sesión.
 2. Verificar la página en el dominio oficial tras esa actualización, con un nuevo enlace controlado y revocación final.
 3. Autorizar por separado cualquier prueba de correo; los envíos globales y cron siguen desactivados.
+## Envío automático
+
+Solo por la acción `scheduled` de monthly-report-access, autenticada por cron (día 1, 11 y 12 UTC; `monthlyDue` deja pasar solo 08:00 America/Santiago). Reutiliza el flujo `deliver` del administrador, así la deduplicación y los enlaces de 15 días son idénticos.
