@@ -40,7 +40,7 @@ export async function handleReportAccess(request: Request, input: AccessInput, d
     if (!input.period || !deps.deliver) return { body: { state: 'invalid' }, status: 400 };
     const { data: recipients, error: listError } = await db.from('organization_members').select('user_id,role,company_id').eq('organization_id', org).eq('status', 'active').in('role', ['admin', 'oficial']);
     if (listError) throw new Error('storage_unavailable');
-    const ids = [...new Set((recipients ?? []).filter((m: any) => m.role === 'oficial' || m.company_id === null).map((m: any) => m.user_id as string))];
+    const ids: string[] = [...new Set<string>((recipients ?? []).filter((m: any) => m.role === 'oficial' || m.company_id === null).map((m: any) => m.user_id as string))];
     const results: Record<string, number> = {};
     for (const id of ids) {
       let status = 'failed';
