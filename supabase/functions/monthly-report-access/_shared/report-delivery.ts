@@ -26,7 +26,14 @@ export async function deliverMonthlyReport(db: any, report: MonthlyReport, userI
   if (claim?.code === '23505') return { status: 'already_claimed' };
   if (claim) throw new Error('Entrega no disponible');
   const eventKey = `monthly-${report.organizationId}-${userId}-${report.period}`;
-  const sent = await sendResend({ channel: 'reports', to: email, subject: `Reporte operativo ${report.period} · ${report.organizationName}`, html: reportHtml(snapshot.report, undefined, true, access.links), eventKey }, env);
+  let sent;
+  try {
+    sent = await sendResend({ channel: 'reports', to: email, subject: `Reporte operativo ${report.period} · ${report.organizationName}`, html: reportHtml(snapshot.report, undefined, true, access.links), eventKey }, env);
+  } catch (sendError) {
+    // Release the claim so a later manual or scheduled run can retry this recipient.
+    await db.from('monthly_report_deliveries').delete().eq('organization_id', report.organizationId).eq('recipient_user_id', userId).eq('period', report.period).eq('status', 'sending');
+    throw sendError;
+  }
   const { error } = await db.from('monthly_report_deliveries').update({ status: 'sent', provider_id: sent.providerId, sent_at: new Date().toISOString() }).eq('organization_id', report.organizationId).eq('recipient_user_id', userId).eq('period', report.period).eq('status','sending');
   if (error) throw new Error('Estado de entrega no disponible');
   return { status: 'sent' };
