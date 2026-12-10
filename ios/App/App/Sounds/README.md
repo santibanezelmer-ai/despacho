@@ -1,4 +1,11 @@
-# Tono de despacho para iOS (APNs)
+# Tonos para iOS (APNs)
+
+Archivos: dispatch_tone.caf (general), tone_fire.caf (incendio), tone_rescue.caf (rescate),
+tone_notes.caf (comunicados). Generados desde android/app/src/main/res/raw/*.mp3 con
+`ffmpeg -i X.mp3 -ac 1 -ar 44100 -c:a pcm_s16be -f caf X.caf`. Los CUATRO deben estar en
+**Build Phases → Copy Bundle Resources** del target App.
+
+## Tono de despacho
 
 `dispatch_tone.caf` es la versión iOS del tono personalizado (PCM 16-bit, 44.1 kHz,
 mono, ~3 s — por debajo del límite de 30 s que impone APNs).

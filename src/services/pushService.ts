@@ -391,6 +391,9 @@ export async function setupPushListeners(navigate: NavigateFunction): Promise<vo
     await PushNotifications.addListener('pushNotificationReceived', async (notification) => {
       console.log('[Push] pushNotificationReceived received:', JSON.stringify(notification));
       const payload = (notification.data ?? {}) as PushPayload;
+      // iOS: APNs already presents the alert + bundled tone via presentationOptions;
+      // a local notification here would duplicate it.
+      if (Capacitor.getPlatform() === 'ios') return;
       if (isGuardPayload(payload)) {
         try {
           await LocalNotifications.schedule({ notifications: [{
