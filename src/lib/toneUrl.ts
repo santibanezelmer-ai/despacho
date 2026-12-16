@@ -1,11 +1,12 @@
 import { supabase } from '@/integrations/supabase/client';
 
 const TONES_BUCKET = 'tones';
+const blobCache = new Map<string, string>();
 
 /**
  * Legacy rows store PUBLIC storage URLs, but the `tones` bucket is now private,
  * so those URLs return 400 and the audio never plays. This resolves any stored
- * tone URL into a fresh signed URL at playback time.
+ * tone URL into an in-memory copy fetched with the current session.
  */
 export async function resolveToneUrl(url: string | null | undefined): Promise<string | null> {
   if (!url) return null;
@@ -22,10 +23,15 @@ export async function resolveToneUrl(url: string | null | undefined): Promise<st
   const path = rest.slice(TONES_BUCKET.length + 1).split('?')[0];
   if (!path) return url;
 
-  const { data, error } = await supabase.storage
-    .from(TONES_BUCKET)
-    .createSignedUrl(decodeURIComponent(path), 60 * 60);
+  const key = decodeURIComponent(path);
+  const cached = blobCache.get(key);
+  if (cached) return cached;
 
-  if (error || !data?.signedUrl) return url;
-  return data.signedUrl;
+  // Download with the member's own session instead of minting a shareable
+  // link: access ends the moment the membership does.
+  const { data, error } = await supabase.storage.from(TONES_BUCKET).download(key);
+  if (error || !data) return url;
+  const objectUrl = URL.createObjectURL(data);
+  blobCache.set(key, objectUrl);
+  return objectUrl;
 }

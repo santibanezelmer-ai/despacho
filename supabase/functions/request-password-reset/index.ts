@@ -32,18 +32,23 @@ Deno.serve(async (req) => {
   const email = p.data.email.toLowerCase().trim();
   const ok = json({ ok: true }); // blind: never reveals whether the account exists
 
-  const since = new Date(Date.now() - 15 * 60_000).toISOString();
-  const { count } = await admin.from('password_reset_context').select('id', { count: 'exact', head: true }).eq('email', email).gte('created_at', since);
-  if ((count ?? 0) >= 3) return ok;
-
   const ip = (req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
   const ua = req.headers.get('user-agent') ?? '';
+  const ipMasked = maskIp(ip);
+
+  // The repeat guard is scoped to the requesting network, so requests made by
+  // someone else can never block the account owner's own reset.
+  const since = new Date(Date.now() - 15 * 60_000).toISOString();
+  const { count } = await admin.from('password_reset_context').select('id', { count: 'exact', head: true })
+    .eq('email', email).eq('ip_masked', ipMasked).gte('created_at', since);
+  if ((count ?? 0) >= 3) return ok;
+
   const g = await geo(ip);
   const location = g ? [g.city, g.region, g.country].filter(Boolean).join(', ') : 'Ubicación no disponible';
   const when = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' }).format(new Date()) + ' hrs (Chile)';
   const dev = device(ua);
 
-  await admin.from('password_reset_context').insert({ email, location, network: g?.isp ?? null, device: dev, ip_masked: maskIp(ip), requested_at_label: when });
+  await admin.from('password_reset_context').insert({ email, location, network: g?.isp ?? null, device: dev, ip_masked: ipMasked, requested_at_label: when });
 
   const { error } = await anon.auth.resetPasswordForEmail(email, { redirectTo: p.data.redirect_to });
   if (error) console.error('reset', error.message);

@@ -15,7 +15,7 @@ interface LogoProps {
 
 /**
  * Renders a logo stored in the private `logos` bucket by resolving a
- * short-lived signed URL. Also passes through absolute URLs unchanged.
+ * in-memory copy with the current session. Also passes through absolute URLs unchanged.
  */
 export function Logo({ src, alt = '', className, fallback, hideWhenEmpty }: LogoProps) {
   const [url, setUrl] = useState<string | null>(null);

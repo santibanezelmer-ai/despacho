@@ -1,26 +1,28 @@
 import { supabase } from '@/integrations/supabase/client';
 
 const BUCKET = 'logos';
-const SIGNED_TTL = 60 * 60 * 24 * 7; // 7 days
 
-const cache = new Map<string, { url: string; expires: number }>();
+// In-memory copies only: no shareable link is ever created for a logo.
+const cache = new Map<string, string>();
 
 /**
  * Resolve a stored `logo_url` value (either a full URL or a storage path
  * inside the private `logos` bucket) to a URL usable by <img> / PDF renderers.
- * Returns null when the value is empty or resolution fails.
+ * The file is downloaded with the member's own session, so access ends as
+ * soon as the membership does. Returns null when resolution fails.
  */
 export async function resolveLogoUrl(value?: string | null): Promise<string | null> {
   if (!value) return null;
   if (/^(https?:|data:|blob:)/i.test(value)) return value;
 
   const cached = cache.get(value);
-  if (cached && cached.expires > Date.now()) return cached.url;
+  if (cached) return cached;
 
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(value, SIGNED_TTL);
-  if (error || !data?.signedUrl) return null;
-  cache.set(value, { url: data.signedUrl, expires: Date.now() + (SIGNED_TTL - 300) * 1000 });
-  return data.signedUrl;
+  const { data, error } = await supabase.storage.from(BUCKET).download(value);
+  if (error || !data) return null;
+  const objectUrl = URL.createObjectURL(data);
+  cache.set(value, objectUrl);
+  return objectUrl;
 }
 
 export interface UploadLogoParams {
@@ -54,6 +56,8 @@ export async function deleteLogoPath(pathOrUrl?: string | null): Promise<void> {
   if (!pathOrUrl) return;
   if (/^(https?:|data:|blob:)/i.test(pathOrUrl)) return; // not managed here
   await supabase.storage.from(BUCKET).remove([pathOrUrl]);
+  const cached = cache.get(pathOrUrl);
+  if (cached) URL.revokeObjectURL(cached);
   cache.delete(pathOrUrl);
 }
 

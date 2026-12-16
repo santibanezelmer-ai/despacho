@@ -68,9 +68,6 @@ export function useCreateDispatchNote() {
           body: {
             organization_id: orgId!,
             note_id: (data as any)?.id,
-            title: cleanTitle ? `📢 COMUNICADO: ${cleanTitle}` : '📢 COMUNICADO',
-            body: cleanContent,
-            type: 'dispatch_note',
           },
         });
       } catch (e) {

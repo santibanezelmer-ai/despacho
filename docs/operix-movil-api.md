@@ -24,11 +24,13 @@ Se reutilizan sin cambios: `vehicles` (incluidos sus estados `disponible`, `en_s
 → `{ device_id, device_token, organization, vehicles: [{ id, code, type, status }] }`
 El código se reserva de forma atómica antes de crear el dispositivo: si la creación falla, el código se libera. Un reintento de la misma activación (código recién usado, dispositivo aún sin móvil ni actividad) devuelve 200 con el mismo `device_id` y un token nuevo, sin duplicar dispositivos. Devuelve 410 si el código no existe, expiró o ya fue usado por un dispositivo en operación.
 
-### 2. `POST /select-vehicle` (cambiar móvil)
+### 2. `POST /select-vehicle` (asociación inicial)
 ```json
 { "vehicle_id": "<uuid>" }
 ```
-Valida que el móvil pertenezca a la organización del dispositivo. Se usa tanto en la selección inicial como en "Cambiar móvil" (la app debe pedir confirmación). Desde ese momento las nuevas posiciones quedan asociadas al nuevo móvil.
+Solo sirve para la primera asociación de un dispositivo activado con código general: el móvil debe pertenecer a la organización y no tener otra tablet activa (409 si está ocupado). Un dispositivo ya asociado no puede cambiarse a otro móvil (403): el cambio se hace activando de nuevo con el código permanente del móvil, emitido desde la consola.
+
+Todas las rutas autenticadas devuelven 401 si la organización del dispositivo no está activa.
 
 ### 3. `POST /session`
 → `{ device, vehicle, last_position, emergency, gps_policy }`

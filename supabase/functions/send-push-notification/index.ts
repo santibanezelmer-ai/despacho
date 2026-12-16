@@ -133,12 +133,19 @@ Deno.serve(async (req: Request) => {
     const userData = { user: { id: claimSub } };
     console.log(`[Push] ✓ Authenticated user: ${userData.user.id}`);
 
-    const { organization_id, emergency_id, note_id, title, body, type } = await req.json();
-    console.log(
-      `[Push] Payload: org=${organization_id} | emergency=${emergency_id} | note=${note_id} | title="${title}" | type=${type}`,
-    );
+    const reqBody = await req.json().catch(() => ({}));
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const asUuid = (v: unknown) => (typeof v === 'string' && UUID_RE.test(v) ? v : null);
+    const organization_id = asUuid(reqBody?.organization_id);
+    const emergency_id = asUuid(reqBody?.emergency_id);
+    const note_id = emergency_id ? null : asUuid(reqBody?.note_id);
+    // The request only says WHICH record to announce. The text volunteers
+    // receive is always built below from the stored record.
+    const wantsDeclared =
+      reqBody?.event === 'declared' || /DECLARAD/i.test(String(reqBody?.title ?? ''));
+    console.log(`[Push] Payload: org=${organization_id} | emergency=${emergency_id} | note=${note_id}`);
 
-    if (!organization_id || !title || (!emergency_id && !note_id)) {
+    if (!organization_id || (!emergency_id && !note_id)) {
       return new Response(JSON.stringify({ error: 'Missing required fields' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -166,6 +173,39 @@ Deno.serve(async (req: Request) => {
 
     // Service role for tokens & cleanup
     const serviceClient = createClient(supabaseUrl, supabaseServiceKey);
+
+    // Build the alert text from the organization's own record.
+    let title: string;
+    let body: string;
+    const type = emergency_id ? 'new_emergency' : 'dispatch_note';
+    if (emergency_id) {
+      const { data: emg } = await serviceClient
+        .from('emergencies')
+        .select('id, address, declared, emergency_keys(code, name)')
+        .eq('id', emergency_id)
+        .eq('organization_id', organization_id)
+        .maybeSingle();
+      if (!emg) return jsonResponse({ error: 'Emergencia no encontrada' }, 404);
+      const key = (emg as any).emergency_keys;
+      if (wantsDeclared && (emg as any).declared) {
+        title = '🔴 INCENDIO DECLARADO';
+        body = String((emg as any).address ?? '');
+      } else {
+        title = key ? `${key.code} — ${key.name}` : 'Nueva emergencia';
+        body = `Dirección: ${(emg as any).address ?? ''}`;
+      }
+    } else {
+      const { data: note } = await serviceClient
+        .from('dispatch_notes')
+        .select('id, title, content, active')
+        .eq('id', note_id)
+        .eq('organization_id', organization_id)
+        .maybeSingle();
+      if (!note || !(note as any).active) return jsonResponse({ error: 'Comunicado no encontrado' }, 404);
+      const noteTitle = String((note as any).title ?? '').trim();
+      title = noteTitle ? `📢 COMUNICADO: ${noteTitle}` : '📢 COMUNICADO';
+      body = String((note as any).content ?? '');
+    }
     const { data: tokens, error: tokensError } = await serviceClient
       .from('device_tokens')
       .select('id, token, platform, user_id')
@@ -291,7 +331,7 @@ Deno.serve(async (req: Request) => {
         message: {
           token,
           data: {
-            type: String(type ?? (isNote ? 'dispatch_note' : 'new_emergency')),
+            type,
             emergency_id: String(emergency_id ?? ''),
             emergencyId: String(emergency_id ?? ''),
             note_id: String(note_id ?? ''),

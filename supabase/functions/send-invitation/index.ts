@@ -68,7 +68,7 @@ Deno.serve(async (req) => {
       return json({ error: 'Solo un administrador puede invitar' }, 403);
     }
 
-    const { data: org } = await admin.from('organizations').select('status').eq('id', organization_id).maybeSingle();
+    const { data: org } = await admin.from('organizations').select('status, name').eq('id', organization_id).maybeSingle();
     if (!org || org.status !== 'active') return json({ error: 'La organización no está activa' }, 403);
 
     // Límite diario de envíos por organización para evitar uso abusivo del correo.
@@ -140,13 +140,6 @@ Deno.serve(async (req) => {
     const reqOrigin = req.headers.get('origin') ?? '';
     const origin = ALLOWED_ORIGINS.includes(reqOrigin) ? reqOrigin : 'https://operixdispatch.com';
     const redirectTo = `${origin.replace(/\/$/, '')}/invite/${invitation.token}`;
-
-    // Organization name for the email body
-    const { data: org } = await admin
-      .from('organizations')
-      .select('name')
-      .eq('id', organization_id)
-      .maybeSingle();
 
     try {
       const result = await sendTemplateEmail('organization-invitation', email, {

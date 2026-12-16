@@ -45,7 +45,7 @@ export function usePlaySystemSound() {
     const sound = sounds?.find(s => s.sound_key === key);
     if (!sound?.sound_url) return null;
     // The tones bucket is private: stored URLs can be legacy public URLs or
-    // expired signed URLs, so always resolve to a fresh signed URL first.
+    // expired signed URLs, so always resolve through the current session first.
     const url = (await resolveToneUrl(sound.sound_url)) ?? sound.sound_url;
     try {
       const audio = new Audio(url);
@@ -65,7 +65,7 @@ export function useUpsertSystemSound() {
       if (uploadErr) throw uploadErr;
 
       // Store a stable canonical URL (not a signed URL, which expires).
-      // resolveToneUrl() converts it to a fresh signed URL at playback time.
+      // resolveToneUrl() loads it with the current session at playback time.
       const canonicalUrl = `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/tones/${path}`;
 
       // Upsert via delete + insert (unique constraint)

@@ -40,3 +40,4 @@
 - No app-shell SW: public/sw.js is a kill-switch; only /voluntario-sw.js (push) registers — cached HTML went stale.
 - Report access: isolated function-local helpers; docs/monthly-report-access.md.
 - Academy: see src/components/academy/AGENTS.md.
+- volunteers.user_id links only via server routines (invitation, activation); trg_volunteers_guard_identity blocks direct linking and self-activation.

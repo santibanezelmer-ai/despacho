@@ -1,0 +1,1 @@
+- Private logos/tones load via session download → blob URL (logoStorage.ts, toneUrl.ts); never signed URLs, which outlive membership.

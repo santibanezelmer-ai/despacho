@@ -145,10 +145,15 @@ async function recoveryContext(email: string) {
   try {
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
     const since = new Date(Date.now() - 10 * 60_000).toISOString()
-    const { data } = await admin.from('password_reset_context')
+    const { data: rowsData } = await admin.from('password_reset_context')
       .select('location, network, device, ip_masked, requested_at_label')
       .eq('email', (email ?? '').toLowerCase()).gte('created_at', since)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+      .order('created_at', { ascending: false }).limit(20)
+    const rows = rowsData ?? []
+    // Requests from more than one network in the window cannot be attributed
+    // to this email with certainty: show no origin rather than a wrong one.
+    if (new Set(rows.map((r) => r.ip_masked)).size !== 1) return null
+    const data = rows[0]
     return data ? { location: data.location, network: data.network, device: data.device, ip: data.ip_masked, when: data.requested_at_label } : null
   } catch { return null }
 }

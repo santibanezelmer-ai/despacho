@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
+import { authenticateCronRequest } from '../_shared/cron-auth.ts'
 import { sendTemplateEmail } from '../_shared/transactional-email-templates/send-email.ts'
 
 const ALERT_EMAIL = 'Contacto@operixdistpach.com'
@@ -16,6 +17,10 @@ function json(data: unknown, status = 200) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+
+  // Solo la tarea programada puede ejecutar la verificación.
+  const denied = authenticateCronRequest(req)
+  if (denied) return denied
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!

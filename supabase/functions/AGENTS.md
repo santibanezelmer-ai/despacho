@@ -1,0 +1,3 @@
+- send-push-notification builds text from the stored emergency/note; callers pass only ids (+ `event: 'declared'`), never request text.
+- operix-movil devices bind to one vehicle once (switch = re-activate with the vehicle code); device routes require an active organization.
+- backend-health-check runs only for the authenticated scheduled job (cron-auth).

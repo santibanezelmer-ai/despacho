@@ -40,7 +40,19 @@ async function authDevice(req: Request) {
     .eq('token_hash', await sha256(token))
     .maybeSingle();
   if (!data || data.status !== 'active') return null;
+  // Un dispositivo solo opera mientras su organización esté activa,
+  // igual que el resto de la aplicación.
+  if (!(await orgIsActive(data.organization_id))) return null;
   return data;
+}
+
+async function orgIsActive(orgId: string): Promise<boolean> {
+  const { data } = await supabase
+    .from('organizations')
+    .select('status')
+    .eq('id', orgId)
+    .maybeSingle();
+  return data?.status === 'active';
 }
 
 /**
@@ -156,6 +168,9 @@ Deno.serve(async (req) => {
       if (!codeRow || codeRow.revoked_at) return json({ error: 'Código no válido' }, 410);
       if (!codeRow.is_permanent && new Date(codeRow.expires_at).getTime() < Date.now()) {
         return json({ error: 'El código ha expirado' }, 410);
+      }
+      if (!(await orgIsActive(codeRow.organization_id))) {
+        return json({ error: 'La organización no está activa' }, 403);
       }
 
       const deviceName = String(body?.device_name ?? codeRow.label ?? 'Dispositivo móvil').slice(0, 80);
@@ -311,6 +326,27 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (!vehicle) return json({ error: 'Móvil no encontrado en esta organización' }, 404);
 
+      // La asociación es única: un dispositivo ya asociado no puede pasarse a
+      // otro móvil por su cuenta. El cambio se hace desde la consola, activando
+      // de nuevo con el código del móvil correspondiente.
+      if (device.vehicle_id && device.vehicle_id !== vehicle.id) {
+        return json({ error: 'Este dispositivo ya está asociado a otro móvil. Solicite a Central un nuevo código de activación para cambiarlo.' }, 403);
+      }
+      if (device.vehicle_id === vehicle.id) return json({ ok: true, vehicle });
+
+      // Un móvil admite una sola tablet activa: no se puede tomar uno ya ocupado.
+      const { data: taken } = await supabase
+        .from('vehicle_devices')
+        .select('id')
+        .eq('organization_id', device.organization_id)
+        .eq('vehicle_id', vehicle.id)
+        .eq('status', 'active')
+        .neq('id', device.id)
+        .limit(1);
+      if (taken && taken.length > 0) {
+        return json({ error: 'Ese móvil ya tiene un dispositivo activo. Solicite a Central un código de activación del móvil.' }, 409);
+      }
+
       await supabase
         .from('vehicle_devices')
         .update({
@@ -318,7 +354,8 @@ Deno.serve(async (req) => {
           vehicle_changed_at: new Date().toISOString(),
           last_seen_at: new Date().toISOString(),
         })
-        .eq('id', device.id);
+        .eq('id', device.id)
+        .is('vehicle_id', null);
 
       return json({ ok: true, vehicle });
     }

@@ -475,9 +475,10 @@ export function simulatePushNotification(navigate: NavigateFunction, emergencyId
 }
 
 export async function sendPushToOrganization(
-  organizationId: string, emergencyId: string, title: string, body: string
+  organizationId: string, emergencyId: string, _title?: string, _body?: string
 ): Promise<void> {
-  const payload = { organization_id: organizationId, emergency_id: emergencyId, title, body, type: 'new_emergency' };
+  // The alert text is built on the server from the stored emergency.
+  const payload = { organization_id: organizationId, emergency_id: emergencyId };
   console.log('[Push] Invoking edge function:', JSON.stringify(payload));
   try {
     const { data, error } = await supabase.functions.invoke('send-push-notification', { body: payload });

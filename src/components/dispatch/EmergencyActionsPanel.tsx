@@ -367,9 +367,7 @@ export default function EmergencyActionsPanel({ emergency, assignedVehicleIds, o
             body: {
               organization_id: emg.organization_id,
               emergency_id: emergency.id,
-              title: '🔴 INCENDIO DECLARADO',
-              body: emg.address ?? emergency.address,
-              type: 'new_emergency',
+              event: 'declared',
             },
           });
         } catch (e) {
