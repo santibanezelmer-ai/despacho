@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
 import { Siren, UserPlus, Loader2, CheckCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,6 +9,8 @@ import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { isExistingAccountError, normalizeEmail, signUpErrorMessage } from '@/lib/loginCredentials';
 
+const PENDING_KEY = 'operix.pendingOrgRequest';
+
 const REGIONES = [
   'Arica y Parinacota', 'Tarapacá', 'Antofagasta', 'Atacama', 'Coquimbo',
   'Valparaíso', 'Metropolitana', "O'Higgins", 'Maule', 'Ñuble', 'Biobío',
@@ -18,7 +19,7 @@ const REGIONES = [
 
 export default function RegisterOrganization() {
   const { signUp } = useAuth();
-  const [step, setStep] = useState<'form' | 'success' | 'confirm'>('form');
+  const [step, setStep] = useState<'form' | 'confirm'>('form');
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({
     name: '', email: '', password: '',
@@ -35,62 +36,39 @@ export default function RegisterOrganization() {
     try {
       // Solo el correo se normaliza; la contraseña se envía tal como se escribió.
       const cleanEmail = normalizeEmail(form.email);
+      // La solicitud se guarda antes del alta para que, si la cuenta se activa sin confirmación,
+      // PendingApproval ya la encuentre. Nunca contiene la contraseña.
+      try {
+        localStorage.setItem(PENDING_KEY, JSON.stringify({
+          email: cleanEmail,
+          orgName: form.orgName, name: form.name, phone: form.phone,
+          commune: form.commune, region: form.region, message: form.message,
+        }));
+      } catch { /* almacenamiento no disponible */ }
+
       const { error: signUpError } = await signUp(cleanEmail, form.password, form.name);
-      // "Ya registrado" se trata igual que un registro nuevo: la pantalla nunca
-      // revela si el correo tiene cuenta. Si la clave coincide, se inicia sesión abajo.
+      // "Ya registrado" se trata igual que un alta nueva. Este formulario nunca inicia sesión
+      // (ni siquiera con la contraseña correcta): es la única vía idéntica para cuentas nuevas
+      // y existentes. La solicitud se envía cuando la persona inicia sesión por /login.
       if (signUpError && !isExistingAccountError(signUpError)) {
+        try { localStorage.removeItem(PENDING_KEY); } catch { /* sin acceso */ }
         toast.error(signUpErrorMessage(signUpError));
         return;
       }
 
-      // Try to get session (works if auto-confirm is on). If email confirmation is required,
-      // sign in explicitly to obtain a session so RLS lets us insert the request.
-      let { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
-        const { data: signInData } = await supabase.auth.signInWithPassword({
-          email: cleanEmail,
-          password: form.password,
-        });
-        session = signInData?.session ?? null;
-      }
-
-      if (!session?.user) {
-        // Email confirmation flow: user must confirm first, then request will be created on next login.
-        try {
-          localStorage.setItem('operix.pendingOrgRequest', JSON.stringify({
-            email: cleanEmail,
-            orgName: form.orgName, name: form.name, phone: form.phone,
-            commune: form.commune, region: form.region, message: form.message,
-          }));
-        } catch { /* almacenamiento no disponible */ }
-        toast.info('Revisa tu correo para confirmar tu cuenta antes de continuar.');
-        setStep('confirm');
-        return;
-      }
-
-      const { error: reqError } = await (supabase as any).from('organization_requests').insert({
-        user_id: session.user.id,
-        organization_name: form.orgName,
-        applicant_name: form.name,
-        applicant_email: cleanEmail,
-        phone: form.phone || null,
-        commune: form.commune || null,
-        region: form.region || null,
-        message: form.message || null,
-      });
-      if (reqError) throw reqError;
-
-      setStep('success');
+      toast.info('Revisa tu correo para continuar.');
+      setStep('confirm');
     } catch (err: any) {
       // Nunca se muestra el mensaje del servidor; el registro local no incluye datos del formulario.
       console.error('[RegisterOrg] request failed', err?.code ?? err?.status ?? 'unknown');
+      try { localStorage.removeItem(PENDING_KEY); } catch { /* sin acceso */ }
       toast.error('No pudimos registrar la solicitud. Intenta de nuevo en unos minutos.');
     } finally {
       setLoading(false);
     }
   };
 
-  if (step === 'success' || step === 'confirm') {
+  if (step === 'confirm') {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-4">
       <Helmet>
@@ -105,16 +83,10 @@ export default function RegisterOrganization() {
       </Helmet>
         <div className="w-full max-w-sm text-center space-y-4 console-panel p-8">
           <CheckCircle className="mx-auto h-12 w-12 text-success" />
-          <h2 className="text-lg font-bold text-foreground">{step === 'confirm' ? 'Confirma tu correo' : 'Solicitud Enviada'}</h2>
-          {step === 'confirm' ? (
+          <h2 className="text-lg font-bold text-foreground">Solicitud recibida</h2>
           <p className="text-sm text-muted-foreground">
-            Si <strong>{form.email.trim().toLowerCase()}</strong> aún no tenía cuenta, te enviamos un correo de confirmación. Confírmalo e inicia sesión en este mismo equipo: la solicitud para <strong>{form.orgName}</strong> se enviará automáticamente para revisión. Si ya tenías una cuenta con ese correo, inicia sesión con tu contraseña de siempre.
+            Si <strong>{normalizeEmail(form.email)}</strong> aún no tenía cuenta, te enviamos un correo de confirmación. Confírmalo e inicia sesión en este mismo equipo: la solicitud para <strong>{form.orgName}</strong> se enviará automáticamente para revisión. Si ya tenías una cuenta con ese correo, inicia sesión con tu contraseña de siempre para que la solicitud se envíe.
           </p>
-          ) : (
-          <p className="text-sm text-muted-foreground">
-            Tu solicitud para <strong>{form.orgName}</strong> ha sido recibida. Revisa tu email para confirmar tu cuenta. Un administrador revisará tu solicitud antes de activar el acceso.
-          </p>
-          )}
           <Link to="/login">
             <Button variant="outline" className="mt-4">Ir al Login</Button>
           </Link>

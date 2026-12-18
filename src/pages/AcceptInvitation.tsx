@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Loader2, Siren, CheckCircle2, AlertTriangle, LogIn, UserPlus, Eye, EyeOff, MailCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import { loginErrorMessage, normalizeEmail } from '@/lib/loginCredentials';
+import { isExistingAccountError, loginErrorMessage, normalizeEmail, signUpErrorMessage } from '@/lib/loginCredentials';
+import { acceptErrorMessage } from '@/lib/invitationMessages';
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrador',
@@ -51,7 +52,7 @@ export default function AcceptInvitation() {
     setAccepting(true);
     const { data, error } = await (supabase as any).rpc('accept_invitation', { _token: token });
     if (error) {
-      toast.error(error.message);
+      toast.error(acceptErrorMessage(error.message));
       setAccepting(false);
       return;
     }
@@ -66,8 +67,8 @@ export default function AcceptInvitation() {
     if (!user || !preview || !token) return;
     if (preview.status !== 'pending') return;
     if (new Date(preview.expires_at) < new Date()) return;
-    const userEmail = (user.email || '').toLowerCase();
-    if (userEmail && userEmail === String(preview.email).toLowerCase()) {
+    const userEmail = normalizeEmail(user.email || '');
+    if (userEmail && userEmail === normalizeEmail(String(preview.email))) {
       autoAcceptedRef.current = true;
       handleAccept();
     }
@@ -79,7 +80,7 @@ export default function AcceptInvitation() {
     if (password.length < 6) { toast.error('La contraseña debe tener al menos 6 caracteres'); return; }
     setAuthBusy(true);
     const { data: su, error } = await supabase.auth.signUp({
-      email: preview.email,
+      email: normalizeEmail(String(preview.email)),
       password,
       options: {
         data: { full_name: name || preview.email, invitation_token: token },
@@ -87,22 +88,16 @@ export default function AcceptInvitation() {
       },
     });
     setAuthBusy(false);
-    if (error) {
-      if (/registered|exists/i.test(error.message)) {
-        toast.info('Ya tienes una cuenta — inicia sesión');
-        setMode('login');
-      } else {
-        toast.error(error.message);
-      }
+    // Cuenta nueva y cuenta existente terminan en la misma pantalla («Revisa tu correo»):
+    // ni el error "ya registrado" ni la respuesta sin identidades se muestran. La persona
+    // sigue por «Ya tengo cuenta» con su contraseña; la aceptación solo ocurre con sesión.
+    const existing = (error && isExistingAccountError(error))
+      || (!error && su?.user && (su.user.identities?.length ?? 0) === 0);
+    if (error && !existing) {
+      toast.error(signUpErrorMessage(error));
       return;
     }
-    // Existing account: signUp returns a user without identities and sends nothing.
-    if (su?.user && (su.user.identities?.length ?? 0) === 0) {
-      toast.info('Ese correo ya tiene cuenta — inicia sesión con tu contraseña');
-      setMode('login');
-      return;
-    }
-    if (!su?.session) {
+    if (existing || !su?.session) {
       setAwaitingConfirm(true);
       return;
     }
@@ -140,7 +135,7 @@ export default function AcceptInvitation() {
 
   const expired = new Date(preview.expires_at) < new Date();
   const status = preview.status as string;
-  const wrongEmail = user && (user.email || '').toLowerCase() !== String(preview.email).toLowerCase();
+  const wrongEmail = user && normalizeEmail(user.email || '') !== normalizeEmail(String(preview.email));
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
@@ -204,8 +199,8 @@ export default function AcceptInvitation() {
                     <div className="space-y-3 rounded-md border border-border p-4 text-center">
                       <MailCheck className="mx-auto h-8 w-8 text-emergency" />
                       <p className="text-sm font-semibold text-foreground">Revisa tu correo</p>
-                      <p className="text-xs text-muted-foreground">Te enviamos un email a <strong>{preview.email}</strong>. Presiona «Confirmar correo» y vuelve aquí a iniciar sesión con la contraseña que creaste. Revisa también Spam.</p>
-                      <Button type="button" variant="outline" className="w-full" onClick={() => { setAwaitingConfirm(false); setMode('login'); }}>Ya confirmé, iniciar sesión</Button>
+                      <p className="text-xs text-muted-foreground">Si <strong>{preview.email}</strong> aún no tenía cuenta, te enviamos un correo: presiona «Confirmar correo» y vuelve aquí a iniciar sesión con la contraseña que creaste (revisa también Spam). Si ya tenías una cuenta, inicia sesión con tu contraseña de siempre.</p>
+                      <Button type="button" variant="outline" className="w-full" onClick={() => { setAwaitingConfirm(false); setMode('login'); }}>Iniciar sesión y unirme</Button>
                     </div>
                   ) : mode === 'signup' ? (
                     <form onSubmit={handleSignup} className="space-y-3">

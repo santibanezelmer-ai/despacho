@@ -79,3 +79,4 @@
 - [x] Landing: CTA demo/llamada, "Operix en operaciones reales", tarjeta radio VHF/UHF, FAQ offline/radio/demo, Plan Global Institucional, footer Comercial Hels SpA.
 - [x] Pantalla Central: selector de vistas y pantallas remotas por código sin inicio de sesión (/tv).
 - [x] Acceso multirrol a Operix Voluntario (admin/operador/oficial/voluntario/visor)
+- [x] SEC-20 tercera corrección: registro de organizaciones sin inicio de sesión implícito y con respuesta idéntica para cuentas nuevas/existentes; invitaciones sin «Ya tienes una cuenta». Aceptación automática tras crear cuenta NO implementada (servidor sin bloqueo de fila ni idempotencia); pendiente de autorización de la usuaria y de publicación.
