@@ -5,6 +5,7 @@ import type { User, Session } from '@supabase/supabase-js';
 import { clearNativeAuthSession, persistNativeAuthSession, restoreNativeAuthSession } from '@/services/nativeAuthStorage';
 import { unregisterDeviceToken } from '@/services/pushService';
 import { Capacitor } from '@capacitor/core';
+import { normalizeEmail, purgeSavedPassword } from '@/lib/loginCredentials';
 
 type AppRole = 'admin' | 'operador' | 'oficial' | 'visor';
 
@@ -156,6 +157,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     });
 
+    // Passwords remembered by older versions are removed on start; the session is untouched.
+    void purgeSavedPassword();
+
     // Run bootstrap
     bootstrapAuth();
 
@@ -176,14 +180,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = async (email: string, password: string) => {
     manualLogoutRef.current = false;
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    // Only the e-mail is normalized; the password is sent exactly as typed.
+    const { error } = await supabase.auth.signInWithPassword({ email: normalizeEmail(email), password });
     return { error: error as Error | null };
   };
 
   const signUp = async (email: string, password: string, name: string) => {
     manualLogoutRef.current = false;
     const { error } = await supabase.auth.signUp({
-      email,
+      email: normalizeEmail(email),
       password,
       options: { data: { full_name: name }, emailRedirectTo: publicAppOrigin() },
     });
@@ -201,6 +206,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     await clearNativeAuthSession();
+    await purgeSavedPassword(); // never leave a remembered password behind
 
     try {
       await supabase.auth.signOut();

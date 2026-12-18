@@ -5,6 +5,8 @@ import { AuthProvider, useAuth } from '../contexts/AuthContext';
 import { supabase } from '../integrations/supabase/client';
 import { restoreNativeAuthSession } from '../services/nativeAuthStorage';
 import { unregisterDeviceToken } from '../services/pushService';
+import { Preferences } from '@capacitor/preferences';
+import { SAVED_LOGIN_KEY } from '../lib/loginCredentials';
 
 vi.mock('../integrations/supabase/client', () => ({
   supabase: {
@@ -39,6 +41,7 @@ function TestComponent() {
       <button onClick={signOut} data-testid="btn-signout">Sign Out</button>
       <button onClick={retryValidation} data-testid="btn-retry">Retry</button>
       <button onClick={() => signIn('test@test.com', 'pwd')} data-testid="btn-signin">Sign In</button>
+      <button onClick={() => signIn('  Emilio@Gmail.COM ', ' Clave Con Espacios ')} data-testid="btn-signin-raw">Sign In Raw</button>
     </div>
   );
 }
@@ -130,5 +133,32 @@ describe('AuthContext Integration', () => {
     // Simulate Supabase firing the SIGNED_IN event
     // The implementation relies on onAuthStateChange, but we just want to ensure manualLogoutRef is cleared
     expect(supabase.auth.signInWithPassword).toHaveBeenCalled();
+  });
+
+  it('Normaliza solo el correo; la contraseña se envía tal como se escribió', async () => {
+    vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: null }, error: null } as any);
+    vi.mocked(restoreNativeAuthSession).mockResolvedValue({ state: 'UNAUTHENTICATED', session: null });
+    vi.mocked(supabase.auth.signInWithPassword).mockResolvedValue({ error: null } as any);
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+
+    await act(async () => { screen.getByTestId('btn-signin-raw').click(); });
+
+    expect(supabase.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'emilio@gmail.com', password: ' Clave Con Espacios ' });
+  });
+
+  it('El cierre de sesión elimina la contraseña recordada y conserva el correo', async () => {
+    await Preferences.set({ key: SAVED_LOGIN_KEY, value: JSON.stringify({ email: 'vol@bomberos.cl', password: 'clave-antigua' }) });
+    vi.mocked(unregisterDeviceToken).mockResolvedValue(undefined);
+    vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: { access_token: '123' } }, error: null } as any);
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('session').textContent).toBe('yes'));
+    // Simulate a password written after start by an older cached build.
+    await Preferences.set({ key: SAVED_LOGIN_KEY, value: JSON.stringify({ email: 'vol@bomberos.cl', password: 'clave-antigua' }) });
+
+    await act(async () => { screen.getByTestId('btn-signout').click(); });
+    await waitFor(() => expect(screen.getByTestId('session').textContent).toBe('no'));
+
+    const { value } = await Preferences.get({ key: SAVED_LOGIN_KEY });
+    expect(JSON.parse(value!)).toEqual({ email: 'vol@bomberos.cl' });
   });
 });

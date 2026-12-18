@@ -40,7 +40,7 @@ export default function RegisterOrganization() {
       let { data: { session } } = await supabase.auth.getSession();
       if (!session) {
         const { data: signInData } = await supabase.auth.signInWithPassword({
-          email: form.email,
+          email: form.email.trim().toLowerCase(),
           password: form.password,
         });
         session = signInData?.session ?? null;

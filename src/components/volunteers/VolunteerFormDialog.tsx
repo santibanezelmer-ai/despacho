@@ -12,6 +12,7 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
+import { volunteerInsertPayload, volunteerUpdatePayload } from '@/lib/volunteerPayload';
 
 interface VolunteerData {
   id?: string;
@@ -74,27 +75,13 @@ export default function VolunteerFormDialog({ open, onClose, volunteer }: Props)
     if (!form.name.trim()) { toast.error('El nombre es obligatorio'); return; }
     setSaving(true);
     try {
-      const payload = {
-        name: form.name.trim(),
-        code: form.code.trim().toUpperCase() || null,
-        rut: form.rut.trim() || null,
-        email: form.email.trim() || null,
-        phone: form.phone.trim() || null,
-        company_id: form.company_id || null,
-        rank_id: form.rank_id || null,
-        status: form.status as any,
-        available: form.available,
-        join_date: form.join_date || null,
-        specialties: form.specialties.split(',').map(s => s.trim()).filter(Boolean),
-        organization_id: orgId!,
-      };
-
       if (isEdit) {
-        const { error } = await supabase.from('volunteers').update(payload).eq('id', form.id!);
+        // La organización no se envía al editar: es inmutable para una ficha existente.
+        const { error } = await supabase.from('volunteers').update(volunteerUpdatePayload(form)).eq('id', form.id!);
         if (error) throw error;
         toast.success('Voluntario actualizado');
       } else {
-        const { error } = await supabase.from('volunteers').insert(payload);
+        const { error } = await supabase.from('volunteers').insert(volunteerInsertPayload(form, orgId!));
         if (error) throw error;
         toast.success('Voluntario creado');
       }

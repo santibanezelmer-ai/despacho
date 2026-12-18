@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Loader2, Siren, CheckCircle2, AlertTriangle, LogIn, UserPlus, Eye, EyeOff, MailCheck } from 'lucide-react';
 import { toast } from 'sonner';
+import { loginErrorMessage, normalizeEmail } from '@/lib/loginCredentials';
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrador',
@@ -113,10 +114,10 @@ export default function AcceptInvitation() {
     e.preventDefault();
     if (!preview) return;
     setAuthBusy(true);
-    const { error } = await supabase.auth.signInWithPassword({ email: preview.email, password });
+    const { error } = await supabase.auth.signInWithPassword({ email: normalizeEmail(preview.email), password });
     setAuthBusy(false);
     if (error) {
-      toast.error(/confirm/i.test(error.message) ? 'Primero confirma tu correo con el botón del email que te enviamos' : 'Contraseña incorrecta. Si no la recuerdas, usa "¿Olvidaste tu contraseña?"');
+      toast.error(loginErrorMessage(error));
       return;
     }
   };

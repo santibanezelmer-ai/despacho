@@ -9,9 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { Helmet } from 'react-helmet-async';
-import { Preferences } from '@capacitor/preferences';
-
-const STORED_CREDS_KEY = 'operix.saved.credentials';
+import { clearRememberedLogin, loadSavedEmail, loginErrorMessage, normalizeEmail, saveRememberedEmail } from '@/lib/loginCredentials';
 
 export default function VoluntarioLogin() {
   const { signIn } = useAuth();
@@ -21,57 +19,40 @@ export default function VoluntarioLogin() {
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // Cargar credenciales guardadas al iniciar la pantalla
+  // Solo se recuerda el correo; la contraseña nunca se guarda en el dispositivo.
   useEffect(() => {
-    const loadSavedCredentials = async () => {
-      try {
-        const { value } = await Preferences.get({ key: STORED_CREDS_KEY });
-        if (value) {
-          const creds = JSON.parse(value);
-          if (creds.email && creds.password) {
-            setEmail(creds.email);
-            setPassword(creds.password);
-            setRememberMe(true);
-          }
-        }
-      } catch (err) {
-        console.warn('Could not load saved credentials:', err);
-      }
-    };
-    void loadSavedCredentials();
+    let active = true;
+    void loadSavedEmail().then((saved) => {
+      if (!active || !saved) return;
+      setEmail(saved);
+      setRememberMe(true);
+    });
+    return () => { active = false; };
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
-    const { error } = await signIn(email, password);
+    // El correo se normaliza; la contraseña se envía exactamente como se escribió.
+    const cleanEmail = normalizeEmail(email);
+    const { error } = await signIn(cleanEmail, password);
 
     if (error) {
-      toast.error(/confirm/i.test(error.message) ? 'Primero confirma tu correo con el botón «Confirmar correo» del email que te enviamos' : 'Correo o contraseña incorrectos. Si no recuerdas la clave, usa «¿Olvidaste tu contraseña?»');
+      toast.error(loginErrorMessage(error));
+    } else if (rememberMe) {
+      await saveRememberedEmail(cleanEmail);
     } else {
-      // Guardar o eliminar credenciales según el Checkbox
-      try {
-        if (rememberMe) {
-          await Preferences.set({
-            key: STORED_CREDS_KEY,
-            value: JSON.stringify({ email, password })
-          });
-        } else {
-          await Preferences.remove({ key: STORED_CREDS_KEY });
-        }
-      } catch (err) {
-        console.warn('Error saving credentials:', err);
-      }
+      await clearRememberedLogin();
     }
     setLoading(false);
   };
 
   const handleReset = async () => {
-    if (!email) { toast.error('Ingresa tu email primero'); return; }
-    const { error } = await supabase.functions.invoke('request-password-reset', { body: { email, redirect_to: `${publicAppOrigin()}/reset-password` } });
-    if (error) toast.error(error.message);
-    else toast.success('Revisa tu email para restablecer tu contraseña');
+    if (!normalizeEmail(email)) { toast.error('Ingresa tu email primero'); return; }
+    const { error } = await supabase.functions.invoke('request-password-reset', { body: { email: normalizeEmail(email), redirect_to: `${publicAppOrigin()}/reset-password` } });
+    if (error) toast.error('No pudimos enviar la solicitud. Revisa tu conexión e intenta de nuevo.');
+    else toast.success('Si el correo tiene una cuenta, recibirás un enlace para restablecer tu contraseña');
   };
 
   return (
@@ -87,11 +68,11 @@ export default function VoluntarioLogin() {
         <form onSubmit={handleSubmit} className="bg-card border border-border rounded-2xl p-6 space-y-4">
           <div>
             <label className="mb-1 block text-xs text-muted-foreground">Email</label>
-            <Input type="email" value={email} onChange={e => setEmail(e.target.value)} required className="h-12 bg-muted/50" placeholder="voluntario@bomberos.cl" />
+            <Input type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required className="h-12 bg-muted/50" placeholder="voluntario@bomberos.cl" />
           </div>
           <div>
             <label className="mb-1 block text-xs text-muted-foreground">Contraseña</label>
-            <div className="relative"><Input type={showPwd ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} value={password} onChange={e => setPassword(e.target.value)} required minLength={6} className="h-12 bg-muted/50 pr-10" placeholder="••••••••" /><button type="button" onClick={() => setShowPwd(v => !v)} aria-label={showPwd ? 'Ocultar contraseña' : 'Ver contraseña'} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground">{showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div>
+            <div className="relative"><Input type={showPwd ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} className="h-12 bg-muted/50 pr-10" placeholder="••••••••" /><button type="button" onClick={() => setShowPwd(v => !v)} aria-label={showPwd ? 'Ocultar contraseña' : 'Ver contraseña'} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground">{showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div>
           </div>
 
           <div className="flex items-center space-x-2 py-1">
@@ -101,7 +82,7 @@ export default function VoluntarioLogin() {
               onCheckedChange={(checked) => setRememberMe(checked as boolean)}
             />
             <Label htmlFor="remember" className="text-xs text-muted-foreground cursor-pointer font-normal">
-              Recordar mis datos de acceso
+              Recordar mi correo
             </Label>
           </div>
 
