@@ -9,6 +9,7 @@ import {
   Head,
   Heading,
   Html,
+  Link,
   Preview,
   Section,
   Text,
@@ -39,6 +40,13 @@ export const RecoveryEmail = ({ siteName, confirmationUrl, context }: RecoveryEm
           <Button style={button} href={confirmationUrl}>
             Restablecer contraseña
           </Button>
+          <Text style={text}>
+            Si el botón no funciona, abre o copia este enlace en tu navegador:
+            <br />
+            <Link href={confirmationUrl} style={{ color: '#ED3131', wordBreak: 'break-all' }}>
+              {confirmationUrl}
+            </Link>
+          </Text>
           {context ? (
             <Section style={box}>
               <Text style={boxTitle}>Detalles de la solicitud</Text>

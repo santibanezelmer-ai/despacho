@@ -123,7 +123,7 @@ async function handlePreview(req: Request): Promise<Response> {
 
 
 // Auth links must always land on the official domain, never on the *.lovable.app address.
-function officialUrl(raw: string): string {
+function officialUrl(raw: string, recovery = false): string {
   try {
     const u = new URL(raw)
     const fix = (v: string | null) => {
@@ -136,7 +136,7 @@ function officialUrl(raw: string): string {
         return v
       } catch { return SITE_URL }
     }
-    u.searchParams.set('redirect_to', fix(u.searchParams.get('redirect_to')))
+    u.searchParams.set('redirect_to', recovery ? `${SITE_URL}/reset-password` : fix(u.searchParams.get('redirect_to')))
     return u.toString()
   } catch { return raw }
 }
@@ -198,7 +198,7 @@ const handler = createAuthEmailHandler({
       render: async (data) =>
         React.createElement(RecoveryEmail, {
           siteName: SITE_NAME,
-          confirmationUrl: officialUrl(data.url),
+          confirmationUrl: officialUrl(data.url, true),
           context: await recoveryContext(data.email),
         }),
     },

@@ -13,6 +13,7 @@ import LoginPage from "@/pages/LoginPage";
 import RegisterOrganization from "@/pages/RegisterOrganization";
 import PendingApproval from "@/pages/PendingApproval";
 import ResetPassword from "@/pages/ResetPassword";
+import RecoveryNavigation from "@/RecoveryNavigation";
 import AcceptInvitation from "@/pages/AcceptInvitation";
 import MonthlyReportSharedPage from "@/pages/MonthlyReportSharedPage";
 import ActivateVolunteer from "@/pages/ActivateVolunteer";
@@ -292,6 +293,7 @@ const App = () => window.location.pathname.startsWith('/reportes/consulta') ? (
       <Sonner />
       <BrowserRouter>
         <RouteErrorBoundary>
+          <RecoveryNavigation>
           <AuthProvider>
             <OrganizationProvider>
               <NativePushRegistration />
@@ -316,6 +318,7 @@ const App = () => window.location.pathname.startsWith('/reportes/consulta') ? (
               </Routes>
             </OrganizationProvider>
           </AuthProvider>
+          </RecoveryNavigation>
         </RouteErrorBoundary>
       </BrowserRouter>
     </TooltipProvider>
