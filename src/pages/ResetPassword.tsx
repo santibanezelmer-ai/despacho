@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Siren, Loader2, CheckCircle, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
+import { normalizeEmail } from '@/lib/loginCredentials';
 
 type Status = 'checking' | 'ready' | 'request' | 'done';
 
@@ -80,9 +81,11 @@ export default function ResetPassword() {
 
   const handleRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email) return;
+    // Solo el correo se normaliza; aquí no interviene ninguna contraseña.
+    const cleanEmail = normalizeEmail(email);
+    if (!cleanEmail) return;
     setLoading(true);
-    const { error } = await supabase.functions.invoke('request-password-reset', { body: { email, redirect_to: `${publicAppOrigin()}/reset-password` } });
+    const { error } = await supabase.functions.invoke('request-password-reset', { body: { email: cleanEmail, redirect_to: `${publicAppOrigin()}/reset-password` } });
     setLoading(false);
     if (error) toast.error('No se pudo enviar. Intenta de nuevo.');
     else toast.success('Si el correo está registrado, te llegará un enlace nuevo.');

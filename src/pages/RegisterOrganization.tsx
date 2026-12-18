@@ -8,6 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
+import { isExistingAccountError, normalizeEmail, signUpErrorMessage } from '@/lib/loginCredentials';
 
 const REGIONES = [
   'Arica y Parinacota', 'Tarapacá', 'Antofagasta', 'Atacama', 'Coquimbo',
@@ -32,15 +33,22 @@ export default function RegisterOrganization() {
     }
     setLoading(true);
     try {
-      const { error: signUpError } = await signUp(form.email, form.password, form.name);
-      if (signUpError) throw signUpError;
+      // Solo el correo se normaliza; la contraseña se envía tal como se escribió.
+      const cleanEmail = normalizeEmail(form.email);
+      const { error: signUpError } = await signUp(cleanEmail, form.password, form.name);
+      // "Ya registrado" se trata igual que un registro nuevo: la pantalla nunca
+      // revela si el correo tiene cuenta. Si la clave coincide, se inicia sesión abajo.
+      if (signUpError && !isExistingAccountError(signUpError)) {
+        toast.error(signUpErrorMessage(signUpError));
+        return;
+      }
 
       // Try to get session (works if auto-confirm is on). If email confirmation is required,
       // sign in explicitly to obtain a session so RLS lets us insert the request.
       let { data: { session } } = await supabase.auth.getSession();
       if (!session) {
         const { data: signInData } = await supabase.auth.signInWithPassword({
-          email: form.email.trim().toLowerCase(),
+          email: cleanEmail,
           password: form.password,
         });
         session = signInData?.session ?? null;
@@ -50,7 +58,7 @@ export default function RegisterOrganization() {
         // Email confirmation flow: user must confirm first, then request will be created on next login.
         try {
           localStorage.setItem('operix.pendingOrgRequest', JSON.stringify({
-            email: form.email.trim().toLowerCase(),
+            email: cleanEmail,
             orgName: form.orgName, name: form.name, phone: form.phone,
             commune: form.commune, region: form.region, message: form.message,
           }));
@@ -64,7 +72,7 @@ export default function RegisterOrganization() {
         user_id: session.user.id,
         organization_name: form.orgName,
         applicant_name: form.name,
-        applicant_email: form.email,
+        applicant_email: cleanEmail,
         phone: form.phone || null,
         commune: form.commune || null,
         region: form.region || null,
@@ -74,8 +82,9 @@ export default function RegisterOrganization() {
 
       setStep('success');
     } catch (err: any) {
-      console.error('[RegisterOrg] Error:', err);
-      toast.error(err?.message || 'Error al registrar la organización');
+      // Nunca se muestra el mensaje del servidor; el registro local no incluye datos del formulario.
+      console.error('[RegisterOrg] request failed', err?.code ?? err?.status ?? 'unknown');
+      toast.error('No pudimos registrar la solicitud. Intenta de nuevo en unos minutos.');
     } finally {
       setLoading(false);
     }
@@ -99,7 +108,7 @@ export default function RegisterOrganization() {
           <h2 className="text-lg font-bold text-foreground">{step === 'confirm' ? 'Confirma tu correo' : 'Solicitud Enviada'}</h2>
           {step === 'confirm' ? (
           <p className="text-sm text-muted-foreground">
-            Te enviamos un correo a <strong>{form.email}</strong>. Confírmalo e inicia sesión en este mismo equipo: la solicitud para <strong>{form.orgName}</strong> se enviará automáticamente para revisión.
+            Si <strong>{form.email.trim().toLowerCase()}</strong> aún no tenía cuenta, te enviamos un correo de confirmación. Confírmalo e inicia sesión en este mismo equipo: la solicitud para <strong>{form.orgName}</strong> se enviará automáticamente para revisión. Si ya tenías una cuenta con ese correo, inicia sesión con tu contraseña de siempre.
           </p>
           ) : (
           <p className="text-sm text-muted-foreground">

@@ -8,6 +8,21 @@ import { unregisterDeviceToken } from '../services/pushService';
 import { Preferences } from '@capacitor/preferences';
 import { SAVED_LOGIN_KEY } from '../lib/loginCredentials';
 
+// The Capacitor plugin object is a proxy and cannot be spied on directly: wrap it
+// with pass-through functions so single calls can be paused or made to fail.
+vi.mock('@capacitor/preferences', async (importOriginal) => {
+  const real = (await importOriginal<typeof import('@capacitor/preferences')>()).Preferences;
+  return {
+    Preferences: {
+      get: vi.fn((o: { key: string }) => real.get(o)),
+      set: vi.fn((o: { key: string; value: string }) => real.set(o)),
+      remove: vi.fn((o: { key: string }) => real.remove(o)),
+      clear: () => real.clear(),
+    },
+  };
+});
+const resetStore = () => { vi.mocked(Preferences.get).mockReset(); vi.mocked(Preferences.set).mockReset(); vi.mocked(Preferences.remove).mockReset(); };
+
 vi.mock('../integrations/supabase/client', () => ({
   supabase: {
     auth: {
@@ -160,5 +175,35 @@ describe('AuthContext Integration', () => {
 
     const { value } = await Preferences.get({ key: SAVED_LOGIN_KEY });
     expect(JSON.parse(value!)).toEqual({ email: 'vol@bomberos.cl' });
+  });
+
+  it('Cierra la sesión aunque falle la limpieza del almacenamiento local, sin registrar credenciales, y purga después', async () => {
+    const { clearNativeAuthSession } = await import('../services/nativeAuthStorage');
+    const { isLoginCleanupPending, purgeSavedPassword } = await import('../lib/loginCredentials');
+    const legacy = JSON.stringify({ email: 'vol@bomberos.cl', password: 'clave-antigua' });
+    vi.mocked(unregisterDeviceToken).mockResolvedValue(undefined);
+    vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: { access_token: '123' } }, error: null } as any);
+    render(<AuthProvider><TestComponent /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('session').textContent).toBe('yes'));
+
+    await Preferences.set({ key: SAVED_LOGIN_KEY, value: legacy });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failSet = vi.mocked(Preferences.set).mockRejectedValue(new Error('storage down clave-antigua'));
+    const failGet = vi.mocked(Preferences.get).mockRejectedValue(new Error('storage down clave-antigua'));
+    vi.mocked(clearNativeAuthSession).mockRejectedValueOnce(new Error('storage down'));
+    vi.mocked(supabase.auth.signOut).mockClear();
+
+    await act(async () => { screen.getByTestId('btn-signout').click(); });
+
+    await waitFor(() => expect(screen.getByTestId('session').textContent).toBe('no'));
+    expect(supabase.auth.signOut).toHaveBeenCalledTimes(1);
+    expect(isLoginCleanupPending()).toBe(true);
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/clave-antigua|vol@bomberos/);
+
+    failSet.mockReset(); failGet.mockReset(); warn.mockRestore(); void resetStore;
+    await purgeSavedPassword(); // lo que hace la pantalla de acceso al abrirse
+    const { value } = await Preferences.get({ key: SAVED_LOGIN_KEY });
+    expect(JSON.parse(value!)).toEqual({ email: 'vol@bomberos.cl' });
+    expect(isLoginCleanupPending()).toBe(false);
   });
 });

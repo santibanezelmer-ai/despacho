@@ -205,8 +205,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.warn('[Auth] Error in unregisterDeviceToken during logout:', e);
     }
 
-    await clearNativeAuthSession();
-    await purgeSavedPassword(); // never leave a remembered password behind
+    // Local cleanup must never stop the logout. Nothing stored is logged.
+    try {
+      await clearNativeAuthSession();
+    } catch {
+      console.warn('[Auth] native session backup could not be cleared during logout');
+    }
+    try {
+      // Never leave a remembered password behind. On a storage failure this
+      // resolves anyway and retries by itself (see loginCredentials.ts).
+      await purgeSavedPassword();
+    } catch {
+      console.warn('[Auth] remembered login data could not be cleaned during logout');
+    }
 
     try {
       await supabase.auth.signOut();

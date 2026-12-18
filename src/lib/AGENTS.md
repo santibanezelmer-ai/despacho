@@ -1,2 +1,2 @@
 - Private logos/tones load via session download → blob URL (logoStorage.ts, toneUrl.ts); never signed URLs, which outlive membership.
-- loginCredentials.ts: login remembers only the normalized e-mail, purges legacy saved passwords, one non-enumerating sign-in error; never transform passwords. Keychain move prepared, unwired: docs/native-secure-storage-migration.md.
+- loginCredentials.ts: login remembers only the normalized e-mail, purges legacy saved passwords, one non-enumerating sign-in/sign-up error; never transform passwords; every remembered-login read/write goes through its single queue so a purge cannot undo a newer user choice. Keychain move prepared, unwired: docs/native-secure-storage-migration.md.

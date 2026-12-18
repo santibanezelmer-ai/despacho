@@ -27,17 +27,62 @@ Reglas de la rutina:
 3. No contacta al servidor de autenticación ni rota el refresh token: no puede
    cerrar sesiones ni provocar reutilización de tokens.
 4. Es idempotente: puede ejecutarse en cada arranque.
-5. Si existen ambas copias gana la de vencimiento más reciente (cubre el caso
-   de volver a una versión anterior de la app y actualizar otra vez).
+5. Si existen ambas copias y son distintas, gana la de vencimiento más
+   reciente (cubre el caso de volver a una versión anterior de la app y
+   actualizar otra vez). El vencimiento se toma de `expires_at` y, si falta,
+   del propio token de acceso (dato `exp`, leído localmente).
+6. Casos límite:
+   - copias idénticas: se elimina solo el duplicado antiguo;
+   - una copia con vencimiento legible y otra sin él: prevalece la que lo tiene;
+   - mismo vencimiento: se conserva la copia segura;
+   - **dos copias distintas y ninguna con vencimiento legible:** resultado
+     `undetermined`. No se borra ni se sobrescribe nada, porque los tokens de
+     renovación rotan y elegir mal descartaría la única sesión válida. Se sigue
+     leyendo primero la copia segura y la antigua queda como respaldo hasta el
+     próximo inicio o cierre de sesión;
+   - valores de vencimiento inválidos (0, negativos, texto no numérico) cuentan
+     como «sin vencimiento»;
+   - si la copia segura recién escrita no coincide al releerla, se retira para
+     que nunca se lea un valor no verificado; la antigua queda intacta.
 
 ## Pasos para activarla (requieren autorización y una nueva compilación nativa)
 
-1. Elegir y verificar un plugin de Capacitor 8 respaldado por Keychain (iOS) y
-   Keystore (Android). **Pendiente**: no se ha elegido ni verificado ninguno.
-   Revisar: compatibilidad con Capacitor 8, accesibilidad del ítem de Keychain
-   (debe poder leerse con el dispositivo bloqueado después del primer
-   desbloqueo, o las notificaciones que despiertan la app no podrán restaurar
-   la sesión), exclusión de respaldos y comportamiento al reinstalar.
+1. Complemento propuesto: **`@aparajita/capacitor-secure-storage` 8.0.1**
+   (licencia MIT). **No está instalado.** Datos tomados de su página de npm y
+   de su repositorio el 18-12-2026, sin compilarlo ni probarlo en este proyecto:
+   - declara soporte para Capacitor 8 (`@capacitor/core ^8.0.2`); el proyecto
+     usa `@capacitor/core ^8.3.0`, `@capacitor/android ^8.4.3` y ya tiene
+     `@capacitor/app ^8.1.0`. También pide `@capacitor/ios ^8.0.2` y
+     `@capacitor/keyboard ^8.0.0`, que hoy no están en `package.json`;
+   - iOS: guarda en el llavero del sistema (Keychain), propio de la app;
+   - Android: su descripción indica almacenamiento respaldado por Android
+     Keystore. **Por verificar en el código nativo antes de instalar**: desde
+     qué versión de Android y qué ocurre si la clave del Keystore se invalida;
+   - API de claves y valores (`get`/`set`/`remove`, `getItem`/`setItem`/
+     `removeItem`) que se adapta directamente a la interfaz `KeyValueStore`.
+
+   Configuración obligatoria al activarlo:
+   - **Acceso al llavero:** usar `KeychainAccess.afterFirstUnlockThisDeviceOnly`.
+     El valor por defecto del complemento es `whenUnlocked`, que impediría
+     restaurar la sesión cuando una notificación despierta la app con el
+     teléfono bloqueado. «ThisDeviceOnly» evita que la sesión viaje en respaldos
+     a otro equipo.
+   - **Sincronización con iCloud:** desactivada (la sesión no debe salir del
+     dispositivo).
+   - **Reinstalación en iOS:** el llavero **no** se borra al desinstalar la
+     app. En el primer arranque tras instalar (marca guardada en `Preferences`,
+     que sí se borra) hay que eliminar la copia segura para no revivir una
+     sesión antigua.
+   - **Prefijo de claves:** fijarlo explícitamente y no cambiarlo después.
+
+   Alternativa evaluada: `capacitor-secure-storage-plugin`. Su versión actual
+   (0.15.0) exige Capacitor 9; para Capacitor 8 habría que fijar la 0.14.2. Se
+   descarta como primera opción por depender de una versión ya superada y
+   porque su documentación no expone la opción de acceso al llavero.
+
+   Nota del proyecto: `@capacitor/cli` está en una versión de desarrollo 9.x
+   mientras el resto es 8.x; conviene alinearlo antes de sincronizar un
+   complemento nativo nuevo.
 2. Instalar el plugin, `npx cap sync` y recompilar iOS y Android. Una versión
    web publicada **no** basta: el plugin es código nativo.
 3. Crear dos adaptadores `KeyValueStore`: uno sobre `Preferences` (legado) y
@@ -47,7 +92,10 @@ Reglas de la rutina:
      (`writeChain`) antes de la primera lectura de `doRestore`;
    - leer del almacén seguro y, si está vacío, del antiguo;
    - escribir en el almacén seguro; si la escritura falla, escribir en el antiguo;
-   - en `clearNativeAuthSession`, borrar en ambos.
+   - en `clearNativeAuthSession`, borrar en ambos;
+   - ante el resultado `undetermined`, no intentar la copia antigua mientras la
+     segura funcione: usar un token de renovación ya rotado puede hacer que el
+     servidor revoque toda la sesión.
 5. Mantener la lectura de respaldo del almacén antiguo durante al menos dos
    versiones publicadas antes de retirarla.
 
