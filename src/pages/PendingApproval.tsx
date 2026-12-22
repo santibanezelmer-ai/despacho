@@ -18,7 +18,7 @@ export default function PendingApproval() {
   useEffect(() => {
     if (!user) return;
     const fetchRequest = async () => {
-      const { data } = await (supabase as any)
+      const { data, error: fetchError } = await (supabase as any)
         .from('organization_requests')
         .select('*')
         .eq('user_id', user.id)
@@ -26,7 +26,9 @@ export default function PendingApproval() {
         .limit(1)
         .maybeSingle();
       let current = data;
-      if (!current) {
+      // Un rechazo es histórico: no debe bloquear una nueva postulación.
+      // Una solicitud pendiente/aprobada sí conserva el flujo actual, sin duplicarla.
+      if (!fetchError && (!current || current.status === 'rejected')) {
         try {
           const raw = localStorage.getItem('operix.pendingOrgRequest');
           const pending = raw ? JSON.parse(raw) : null;
@@ -41,10 +43,12 @@ export default function PendingApproval() {
               region: pending.region || null,
               message: pending.message || null,
             }).select('*').maybeSingle();
-            if (!error) {
+            if (!error && created) {
               localStorage.removeItem('operix.pendingOrgRequest');
               current = created;
               toast.success('Solicitud enviada');
+            } else {
+              toast.error('No pudimos enviar tu nueva solicitud. Conservamos los datos para que puedas reintentar al recargar.');
             }
           }
         } catch { /* ignorar */ }
