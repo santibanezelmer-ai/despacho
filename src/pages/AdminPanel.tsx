@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Shield, Trash2, Users, Search } from 'lucide-react';
+import { Shield, Trash2, Users, Search, KeyRound } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import SystemSoundsAdmin from '@/components/admin/SystemSoundsAdmin';
@@ -17,6 +17,7 @@ import RanksAdmin from '@/components/admin/RanksAdmin';
 import DemoSettingsAdmin from '@/components/admin/DemoSettingsAdmin';
 import InvitationsAdmin from '@/components/admin/InvitationsAdmin';
 import VehicleDevicesAdmin from '@/components/admin/VehicleDevicesAdmin';
+import TemporaryPasswordDialog, { type TemporaryPasswordTarget } from '@/components/admin/TemporaryPasswordDialog';
 
 import OrganizationBrandingCard from '@/components/admin/OrganizationBrandingCard';
 import CompanyAdminsManager from '@/components/admin/CompanyAdminsManager';
@@ -51,11 +52,13 @@ function toUiRole(dbRole: string, companyId: string | null): UiRole {
 }
 
 export default function AdminPanel() {
-  const { user } = useAuth();
-  const { orgId, isOrgAdmin, currentOrg, isCompanyAdmin } = useOrganization();
+  const { user, isSuperadmin } = useAuth();
+  const { orgId, isOrgAdmin, isFullOrgAdmin, currentOrg, isCompanyAdmin } = useOrganization();
   const queryClient = useQueryClient();
   const { data: companies } = useCompanies();
   const [search, setSearch] = useState('');
+  const [tempPasswordTarget, setTempPasswordTarget] = useState<TemporaryPasswordTarget | null>(null);
+  const canIssueTempPassword = isFullOrgAdmin || isSuperadmin;
 
   // Fetch members of the CURRENT organization only
   const { data: members, isLoading } = useQuery({
@@ -304,18 +307,39 @@ export default function AdminPanel() {
                     </TableCell>
                     <TableCell className="text-right">
                       {!isSelf && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-destructive hover:text-destructive"
-                          onClick={() => {
-                            if (confirm(`¿Remover a ${m.profile?.display_name || m.profile?.email} de esta organización?`)) {
-                              removeMemberMutation.mutate(m.id);
-                            }
-                          }}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        <div className="inline-flex items-center gap-1">
+                          {canIssueTempPassword && m.status !== 'suspended' && orgId && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 text-xs text-warning hover:text-warning"
+                              title="Generar contraseña temporal"
+                              onClick={() =>
+                                setTempPasswordTarget({
+                                  userId: m.user_id,
+                                  organizationId: orgId,
+                                  displayName: m.profile?.display_name || 'Sin nombre',
+                                  email: m.profile?.email ?? '',
+                                })
+                              }
+                            >
+                              <KeyRound className="h-3.5 w-3.5 mr-1" />
+                              Clave temporal
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-destructive hover:text-destructive"
+                            onClick={() => {
+                              if (confirm(`¿Remover a ${m.profile?.display_name || m.profile?.email} de esta organización?`)) {
+                                removeMemberMutation.mutate(m.id);
+                              }
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
                       )}
                     </TableCell>
                   </TableRow>
@@ -347,6 +371,10 @@ export default function AdminPanel() {
         {!isCompanyAdmin && <TabsContent value="notificaciones"><NotificationsPage /></TabsContent>}
         {!isCompanyAdmin && <TabsContent value="simulacion"><SimulationPage /></TabsContent>}
       </Tabs>
+      <TemporaryPasswordDialog
+        target={tempPasswordTarget}
+        onClose={() => setTempPasswordTarget(null)}
+      />
     </div>
   );
 }

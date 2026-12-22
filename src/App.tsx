@@ -63,7 +63,9 @@ import { useIsNativeMobile } from "@/hooks/useIsNativeMobile";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import SecurityGuard from "@/components/security/SecurityGuard";
 import UserWatermark from "@/components/security/UserWatermark";
+import ForcePasswordChange from "@/components/security/ForcePasswordChange";
 import { canAccessPath, defaultPathFor } from "@/lib/rolePermissions";
+import { requiresPasswordChange } from "@/lib/temporaryPassword";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -152,6 +154,10 @@ function AppRoutes() {
   // Recovery links sign the user in temporarily; never redirect away from the new-password form.
   if (location.pathname === '/reset-password') {
     return <ResetPassword />;
+  }
+
+  if (requiresPasswordChange(user)) {
+    return <ForcePasswordChange />;
   }
 
   // Si estamos en la app nativa (APK), SIEMPRE redirigimos a la interfaz de Voluntario

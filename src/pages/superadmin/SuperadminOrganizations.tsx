@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { Building2, Search, CheckCircle, XCircle, Pause, Play, Plus, Users, ChevronDown, ChevronUp, Sparkles, Award } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { Building2, Search, CheckCircle, XCircle, Pause, Play, Plus, Users, ChevronDown, ChevronUp, Sparkles, Award, KeyRound } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -10,6 +11,7 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import TemporaryPasswordDialog, { type TemporaryPasswordTarget } from '@/components/admin/TemporaryPasswordDialog';
 
 const statusConfig: Record<string, { label: string; color: string }> = {
   active: { label: 'Activa', color: 'text-success' },
@@ -42,6 +44,8 @@ function slugify(text: string) {
 }
 
 function MembersRow({ orgId }: { orgId: string }) {
+  const { user } = useAuth();
+  const [tempPasswordTarget, setTempPasswordTarget] = useState<TemporaryPasswordTarget | null>(null);
   const { data: members, isLoading } = useQuery({
     queryKey: ['superadmin-org-members', orgId],
     queryFn: async () => {
@@ -121,10 +125,32 @@ function MembersRow({ orgId }: { orgId: string }) {
                   <Badge variant={ms.variant} className="text-[10px] px-1.5 py-0">
                     {ms.label}
                   </Badge>
+                  {m.user_id !== user?.id && m.status !== 'suspended' && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="ml-auto h-6 px-2 text-[11px] text-warning hover:text-warning"
+                      onClick={() =>
+                        setTempPasswordTarget({
+                          userId: m.user_id,
+                          organizationId: orgId,
+                          displayName: m.profile?.display_name ?? 'Sin nombre',
+                          email: m.profile?.email ?? '',
+                        })
+                      }
+                    >
+                      <KeyRound className="h-3 w-3 mr-1" />
+                      Contraseña temporal
+                    </Button>
+                  )}
                 </div>
               );
             })}
           </div>
+          <TemporaryPasswordDialog
+            target={tempPasswordTarget}
+            onClose={() => setTempPasswordTarget(null)}
+          />
         </div>
       </td>
     </tr>

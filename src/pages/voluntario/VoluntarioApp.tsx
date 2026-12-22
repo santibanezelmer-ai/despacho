@@ -34,6 +34,8 @@ import {
   volunteerRecordBlock,
   NO_ORG_MESSAGE,
 } from '@/lib/volunteerAccess';
+import ForcePasswordChange from '@/components/security/ForcePasswordChange';
+import { requiresPasswordChange } from '@/lib/temporaryPassword';
 
 // Lazy loading: evita cargar el módulo de guardias hasta que sea necesario.
 const CompanyDuty = lazy(() => import('@/pages/CompanyDuty'));
@@ -372,6 +374,10 @@ export default function VoluntarioApp() {
         </Routes>
       </VoluntarioLayout>
     );
+  }
+
+  if (requiresPasswordChange(user)) {
+    return <ForcePasswordChange />;
   }
 
   // Error de membresía o ausencia de organización.
