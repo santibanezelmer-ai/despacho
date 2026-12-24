@@ -117,7 +117,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       setSession(changedSession);
       const nextUser = changedSession?.user ?? null;
-      setUser(prev => (prev && nextUser && prev.id === nextUser.id ? prev : nextUser));
+      // The same identity can receive updated security metadata after a password
+      // change or token refresh. Keep user and session from the same auth event.
+      setUser(nextUser);
 
       if (changedSession) {
         void persistNativeAuthSession(changedSession);

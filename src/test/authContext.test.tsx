@@ -7,6 +7,8 @@ import { restoreNativeAuthSession } from '../services/nativeAuthStorage';
 import { unregisterDeviceToken } from '../services/pushService';
 import { Preferences } from '@capacitor/preferences';
 import { SAVED_LOGIN_KEY } from '../lib/loginCredentials';
+import ForcePasswordChange from '../components/security/ForcePasswordChange';
+import { requiresPasswordChange } from '../lib/temporaryPassword';
 
 // The Capacitor plugin object is a proxy and cannot be spied on directly: wrap it
 // with pass-through functions so single calls can be paused or made to fail.
@@ -31,8 +33,11 @@ vi.mock('../integrations/supabase/client', () => ({
       onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
       signOut: vi.fn(),
       signInWithPassword: vi.fn(),
+      refreshSession: vi.fn(),
     },
+    functions: { invoke: vi.fn() },
     rpc: vi.fn(),
+    from: vi.fn(() => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) })),
   }
 }));
 
@@ -60,6 +65,48 @@ function TestComponent() {
     </div>
   );
 }
+
+function PasswordChangeGate() {
+  const { user, session, loading } = useAuth();
+  if (loading) return <p>Cargando sesión</p>;
+  if (requiresPasswordChange(user)) return <ForcePasswordChange />;
+  return <p>Acceso habilitado: {user?.email ?? 'sin correo'} / {String(session?.user.app_metadata.must_change_password)}</p>;
+}
+
+describe('Password change with the real AuthProvider', () => {
+  it.each(['SIGNED_IN', 'TOKEN_REFRESHED'] as const)('leaves the forced-change screen after %s for the same user', async (event) => {
+    vi.clearAllMocks();
+    const originalUser = {
+      id: 'password-test', email: event === 'SIGNED_IN' ? 'test@example.com' : undefined,
+      app_metadata: { must_change_password: true },
+    };
+    const originalSession = { user: originalUser, access_token: 'test-token' } as any;
+    const updatedSession = { ...originalSession, user: { ...originalUser, app_metadata: { must_change_password: false } } };
+    vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: originalSession }, error: null });
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: [], error: null } as any);
+    vi.mocked(supabase.functions.invoke).mockResolvedValue({ data: { ok: true }, error: null } as any);
+    const emitUpdate = async () => {
+      const callback = vi.mocked(supabase.auth.onAuthStateChange).mock.calls.at(-1)![0];
+      await callback(event, updatedSession);
+      return { data: { session: updatedSession, user: updatedSession.user }, error: null };
+    };
+    vi.mocked(supabase.auth.signInWithPassword).mockImplementation(emitUpdate);
+    vi.mocked(supabase.auth.refreshSession).mockImplementation(emitUpdate);
+    render(<AuthProvider><PasswordChangeGate /></AuthProvider>);
+
+    await screen.findByRole('heading', { name: 'Crea tu nueva contraseña' });
+    await act(async () => {
+      const { fireEvent } = await import('@testing-library/react');
+      fireEvent.change(screen.getByLabelText('Nueva contraseña'), { target: { value: 'TestPassword123!' } });
+      fireEvent.change(screen.getByLabelText('Confirmar nueva contraseña'), { target: { value: 'TestPassword123!' } });
+      screen.getByRole('button', { name: 'Guardar contraseña y continuar' }).click();
+    });
+    await screen.findByText(`Acceso habilitado: ${originalUser.email ?? 'sin correo'} / false`);
+    expect(screen.queryByRole('heading', { name: 'Crea tu nueva contraseña' })).not.toBeInTheDocument();
+    expect(supabase.functions.invoke).toHaveBeenCalledTimes(1);
+    expect(originalUser.app_metadata.must_change_password).toBe(true);
+  });
+});
 
 describe('AuthContext Integration', () => {
   beforeEach(() => {
